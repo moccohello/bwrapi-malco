@@ -1,59 +1,96 @@
-# Malco Client
+# Malco
 
-StarCraft: Brood War 오버레이와 launcher를 제공한다. 게임 상태는 BWRAPI SDK에서 읽고 Windows .NET Desktop Runtime으로 표시한다.
+StarCraft: Remastered 화면 안에 일꾼 수, 유닛·건물 수, 업그레이드 진행, 명령선 같은 정보를 그려 주는 HUD입니다. 게임 상태는 BWRAPI의 `BwrApi.Client`로 읽고, 그림은 게임 화면 안에 직접 그립니다. 별도 창은 없고 작업 표시줄 알림 영역(트레이)에 아이콘만 둡니다.
+
+Malco는 Blizzard Entertainment와 관계가 없는 비공식 도구입니다. StarCraft는 Blizzard Entertainment의 상표입니다.
+
+## 지원 환경
+
+- Windows 64비트, StarCraft: Remastered(x64·x86 게임 모두 지원). Malco는 x64 프로그램 하나로 두 판 모두에 붙습니다.
+- Malco와 StarCraft는 같은 권한(둘 다 일반 권한 또는 둘 다 관리자)으로 실행해야 합니다. 다르면 트레이에 "실행 권한이 다름"이 표시됩니다.
+- `BwrApi.Client`가 지원하지 않는 게임 판에서는 트레이에 "지원하지 않는 게임 버전"이 표시되고 HUD가 그려지지 않습니다.
+- Malco를 켰을 때 StarCraft가 켜져 있지 않으면 Battle.net 앱에 실행을 요청합니다(트레이 메뉴와 설정의 "Malco를 켤 때 스타크래프트도 실행", 기본 켬)(Battle.net이 꺼져 있으면 앱부터 뜹니다). 32·64비트는 Battle.net 앱의 설정을 따릅니다. 요청은 게임이 뜰 때까지 5초마다, 30초 동안만 하고, 그 뒤에는 게임이 켜지기를 기다립니다. 업데이트로 Malco가 다시 켜질 때와 게임을 끈 뒤에는 요청하지 않습니다.
+
+## 설치·업데이트·제거
+
+- `Malco-<버전>-Setup.exe`를 실행하면 `%LOCALAPPDATA%\Programs\Malco`에 설치합니다(관리자 권한 불필요). 시작 메뉴의 Malco가 `Malco.Launcher.exe`를 엽니다. 설치 중 한국어·영어를 고르며 재설치해도 HUD 설정과 언어는 유지됩니다.
+- Launcher가 시작할 때마다 서명된 업데이트 정보를 확인합니다(ECDSA P-256). 새 버전이 있으면 패치 노트와 함께 묻고, 필수 업데이트면 설치 전에는 Malco가 켜지지 않습니다. 새 버전이 시작 직후 오류로 끝나면 이전 버전으로 돌아갑니다.
+- 실행 중에는 4시간마다 새 버전을 확인합니다. 선택 업데이트는 트레이 메뉴와 알림으로 알리고, 필수 업데이트는 경기가 끝난 뒤에 적용합니다.
+- 제거는 Windows "앱 및 기능"에서 합니다. 설치 폴더의 설정·로그·내려받은 버전을 함께 지웁니다.
+- 설정과 기록: `<설치 위치>\data\hud-layout.json`(설정), `<설치 위치>\logs\malco.log`, `logs\launcher.log`.
+- `Malco.exe --quit`은 실행 중인 Malco를 끝냅니다.
 
 ## 기능
 
-- 유닛·건물·worker와 자원 채취 현황
-- 연구·업그레이드 진행과 남은 시간
-- 선택 유닛의 현재·예약 명령 경로와 건물 rally point
-- transport 탑승 정보와 spell readiness
-- 해처리·레어·하이브 아래 라바 생성까지 남은 게임 시간
-- 에그·코쿤 위 변태 대상 유닛 아이콘
-- 표시 항목·아이콘·HUD 위치·크기 설정
+HUD 위젯(위치·크기·켜짐을 바꿀 수 있는 것):
 
-라바 생성 시간은 preview.78 API와 ABI5.1을 유지한 로컬 호환 패키지
-`5.0.0-embedded-preview.78-larva.3`의 관측값을 사용한다. 이 패키지는 확인된
-해처리→레어·레어→하이브 변태 중에도 원천 라바 타이머를 발행하도록 runtime을 수정하고,
-SDK의 runtime 해시·패키지 identity만 다시 생성했다. SDK API 코드는 유지한다.
-24프레임을 게임 시간 1초로 환산해 올림 표시하며, 벽시계로 따로 감소시키지 않는다.
-언어와 관계없이 숫자와 `s`만 표시한다(예: `1s`).
-같은 건물에 연결된 라바가 3마리 이상이거나 남은 프레임이 0이면 숫자를 숨긴다.
-타이머를 읽을 수 없을 때도 숨긴다.
-라바 개수는 해당 게시본에 관측된 부모 관계 기준이며, 미확인 관계를 0마리로 처리하지 않는다.
-설정의 ‘라바 생성 시간’에서 켜고 끌 수 있으며 기본값은 켜짐이다.
-숫자는 해처리·레어·하이브 영역 안쪽 하단에 배치한다.
+- 일꾼 수(전체·쉬는 일꾼), 유닛 수, 건물 수
+- 완료한 업그레이드·연구, 지금 시작할 수 있는 업그레이드·연구, 곧 끝나는 연구(남은 시간 `m:ss`)
 
-변태 대상 아이콘은 같은 SDK의 `BuildTypeId`를 사용하며 SDK·runtime을 추가로 변경하지 않는다.
-에그는 저글링·히드라리스크·울트라리스크·드론·오버로드·뮤탈리스크·퀸·디파일러·스커지,
-코쿤은 가디언·디바우러의 기존 컬러 아이콘을 에그·코쿤 중앙에 겹쳐 표시한다.
-28px 아이콘에 짙은 배경·밝은 회색 테두리·그림자를 적용해 가시성을 높인다. 목표를 읽을 수 없거나
-목표 종류가 맞지 않거나 아이콘이 없으면 숨긴다. 설정의 ‘변태 대상 아이콘’에서 켜고 끌 수 있고
-기본값은 켜짐이다. 완료 후 에그·코쿤 형태가 사라지면 아이콘도 제거한다.
-카메라는 전체 상태 게시본의 40ms 캐시를 거치지 않는 별도 원천 관측으로 갱신한다.
-화면 경계를 벗어난 변태 아이콘은 가장자리에 붙잡아 두지 않고 숨긴다.
-테두리는 중립 회색이며, Shift+Tab의 현재 표시 색상을 뜻하지 않는다.
+게임 화면 위 표시:
 
-연구·업그레이드 알림은 현재 건물 조건으로 열린 기회를 표시한다. 자원·모든 명령 조건을 검사한 즉시 실행 보장은 아니다. 맵에서 금지된 연구와 도달한 맵별 최대 업그레이드는 표시하지 않으며, 생산 건물의 동력·애드온 연결을 확인하지 못하거나 건물이 사용 중이면 회색 차단 상태로 표시한다. 미확인 값은 금지로 단정하지 않는다.
+- 선택한 유닛의 현재·예약 명령선, 생산 건물의 랠리 지점 선
+- 미네랄·가스 일꾼 수 배지
+- 공격받는 유닛 강조(처음에는 꺼짐)
+- 해처리·레어·하이브 아래 라바 생성까지 남은 시간
+- 에그·코쿤 위 변태 대상 아이콘, 수송선 탑승 정보
+- 버로우한 유닛, 마법 남은 시간
+- 기술 준비 표시(유닛 위 또는 선택 칸에 마나와 기술 사용 가능 여부, 처음에는 꺼짐)
 
-관찰 호스트가 응답하지 않으면 마지막 수치는 보존하지만 수집 상태는 대기로 바뀐다. 필수 업데이트가 시작에 실패해 롤백한 경우에는 다음 오프라인 실행에서도 구버전 실행을 막는다. `malco.install-state.v2`의 `last_rollback.update_requirement` 선택 필드에 실패 당시 정책을 보존하고 후보의 서명 자료도 정리 대상에서 제외한다. 필드가 없는 기존 상태는 읽을 수 있으며, 서명 자료까지 없으면 정책 확인 전까지 구버전을 실행하지 않는다. Setup은 기존 설치 표식이 없는 새 설치에서만 패키지의 초기 상태를 복사하고, 표식이 있는 재설치에서는 상태 파일이 없더라도 초기화하지 않는다. 존재하는 상태 파일은 내용이 손상된 경우에도 덮어쓰지 않으며, launcher가 유효성 검사에 실패하면 실행을 중단한다.
+글자는 게임 글꼴로 그리고, 아이콘은 게임 설치 자료에서 읽어 `data\icons.bin`에 보관합니다. Malco에는 게임 아이콘이 들어 있지 않고, 설정 화면의 기능 설명에 쓰는 게임 화면 사진만 들어 있습니다.
 
-첫 관찰 연결에서 SDK가 프로세스 조회·접근 불가를 보고하면 같은 게임 PID·생성 시각을 유지하며 250ms 간격으로 최대 10초 재시도한다. 계속 실패하면 마지막 오류를 포함한 연결 시간 초과를 표시하고 수집을 중단한다. 파일 무결성·ABI·native 생성 오류와 게임 프로세스 identity 변경은 자동 재시도하지 않는다. 이 재시도가 모든 게임 초기 미준비 상태를 처리한다는 보장은 아니다.
+## 설정
 
-## 코드와 시작 위치
+설정은 게임 안에서 엽니다.
 
-1.0.10 Setup은 재설치 때 기존 상태·HUD 설정을 유지하고 패키지의 새 버전을 업데이트
-후보로 준비한다. 기존 후보가 있으면 보존한다. 1.0.9 자동 업데이트의 용량 한도 때문에
-1.0.10 전환에는 새 Setup을 안내한다. 정식 policy는 `packaging/launcher-policy.json`이며
-payload 32 MiB·archive 16 MiB를 허용한다.
+- 경기·리플레이 중과 주 메뉴에서 `Ctrl+Shift+F8` 또는 트레이 메뉴 "Malco 설정".
+- 게임 설정 화면(F10 → 설정, 주 메뉴 설정)의 Malco 탭에서도 열 수 있습니다.
+- 탭: 일반(G), 화면 정보판(S), 전장 위(B), 유닛 위 표시(U). 검색은 `Ctrl+F`, 닫기는 `O` 또는 `Esc`입니다. 바꾸면 바로 적용·저장합니다.
+- 일반 탭에서 HUD 표시, "Malco를 켤 때 스타크래프트도 실행", 언어(한국어·English), 설정 되돌리기를 고릅니다.
+- HUD 배치 편집(H): 경기·리플레이 중에만 쓸 수 있습니다. 위젯을 끌어 옮기고, 가장자리를 끌거나 방향키로 크기를 바꾸고, 아이콘 크기(작게·보통·크게)와 켜짐을 고릅니다. Enter 완료, `Esc` 취소입니다. 혼자 하는 일반 경기는 편집 중 일시정지합니다.
+- 트레이 메뉴: Malco 설정, HUD 표시(이번 실행에만 적용), 표시 항목, 업데이트(있을 때), 종료.
 
-- `src/Malco/`: 오버레이 앱
-- `src/Malco.Launcher/`: 제품 실행 진입점
-- `src/Malco.Telemetry/`: 설치·시작 telemetry 전송
-- `packaging/`: Windows 설치 파일
-- `create-release-payload.ps1`, `package-installer.ps1`: release 산출물 생성
-- 서버 등록·공개 절차는 [Malco Server](../../malco/server/README.md)를 따른다.
+설정 창은 `127.0.0.1`의 임의 포트로만 Malco와 통신합니다.
 
-`package-installer.ps1`에는 `-ReleaseToolPath <Malco.ReleaseTool.exe>`도 지정한다. launcher policy 입력은 launcher와 ReleaseTool이 정확히 21개 키만 허용하는 닫힌 `malco.launcher-policy.v2` 계약으로 검증한다. compiler 실행 전에 복사한 envelope·payload·launcher policy를 ReleaseTool로 검증한다. 생성된 `Malco-{version}-Setup.exe`와 `Malco-{version}-Setup.binding.json`을 함께 서버의 `packages/{version}/`에 등록한다. binding은 정상 패키징한 파일들의 hash·길이·version·sequence를 묶는 영수증이며, Setup 내부 payload에 대한 별도 서명 증명은 아니다. 기존 Setup에 binding을 손으로 추가하지 말고 검증된 입력으로 다시 패키징한다.
+## 수집하는 정보
 
-두 출력 파일은 installer별 `.publish.lock`으로 예약한다. binding 이동이 실패하면 이번 시도에서 이동한 동일 installer만 되돌려 재시도할 수 있게 한다. 비정상 종료로 lock이 남았다면 해당 패키징 프로세스가 종료했음을 확인한 뒤 그 lock만 제거한다. 이미 출력된 파일은 임의로 지우지 않는다.
+설치본은 익명 사용 통계를 `https://api.horangmalco.com/`로 보냅니다. 보내는 내용은 코드(`src/Malco.Telemetry`, `src/Malco/Telemetry`)에 있는 것이 전부이고, 설정에서 끄는 항목은 없습니다. 개발 빌드(설치본이 아닌 실행)는 환경 변수 `MALCO_TELEMETRY_URL`을 지정했을 때만 보냅니다.
+
+- 설치마다 무작위로 만든 ID(`data\telemetry-installation-id.txt`), Malco 버전, 언어, 실행 방식(설치본·개발)
+- 게임에 붙은 결과: 게임 판(x64·x86), 붙는 데 걸린 시간 구간, 실패 이유, 지원하지 않는 판이면 그 판의 식별값(이미지 크기·빌드 시각)
+- 경기 시작·끝: 종족, 경기 종류(일반·리플레이·관전), 경기 시간(초), 켜져 있는 기능 이름, 설정 요약(켜진 기능·항목 개수, 언어, 곧 끝나는 연구 표시 방식)
+- 오류 종류별 횟수, 업데이트 결과(이전·새 버전, 성공·취소·실패·되돌림, 필수 여부)
+
+플레이어 이름, 파일 경로, 채팅, 맵 이름 같은 자유 문자열은 보내지 않습니다. 서버는 요청의 IP 주소를 받을 수 있습니다. 서버 쪽 규약은 서버 저장소를 따릅니다.
+
+## 소스에서 빌드
+
+필요한 것: Windows, .NET SDK 10, NativeAOT용 Visual Studio C++ 도구. `BwrApi.Client`(NuGet, C ABI 1.0) 패키지를 복원할 수 있어야 합니다.
+
+```powershell
+.\build.ps1 -Configuration Release [-PackageSource <BwrApi.Client 패키지 폴더>] [-PackagesPath <NuGet 폴더>] [-ArtifactsPath <출력 폴더>] [-Version <x.y.z>] [-SkipTests]
+```
+
+- 복원·빌드·시험·`Malco.exe`와 `Malco.Launcher.exe`의 `dotnet publish`를 한 번에 합니다. 결과는 `<ArtifactsPath>\publish\Malco\release_win-x64`와 `...\Malco.Launcher\release_win-x64`입니다.
+- `-PackageSource`는 공개 feed에 없는 `BwrApi.Client` 패키지가 있는 폴더입니다. 패키지 버전은 `src/Malco/Malco.csproj`의 `BwrApiClientVersion`과 `src/Malco/packages.lock.json`이 정합니다.
+- 제품 버전은 `Directory.Build.props`의 `Version` 하나입니다. `-Version`은 이번 빌드만 덮어씁니다.
+- Launcher의 업데이트 주소와 서명 공개키는 `Malco.Launcher.csproj`의 `MalcoFeedUrl`·`MalcoFeedPublicKey`(빌드 때 `-p:`로 바꿀 수 있음)입니다.
+
+## 릴리스 만들기
+
+- `create-release-payload.ps1`: 본체 publish 폴더와 Launcher 실행 파일로 `payload.zip`(본체, `bwrapi.dll`·`bwrapi-inject.exe`, 고지 파일, `launcher\Malco.Launcher.exe`)을 만듭니다. Launcher에 feed 주소·공개키가 없으면 실패합니다.
+- `package-installer.ps1`: 서명된 feed와 payload를 확인한 뒤 Inno Setup으로 `Malco-<버전>-Setup.exe`를 만듭니다(`packaging/installer`).
+- 서명 feed 생성·게시는 별도의 서버 저장소가 맡습니다.
+
+## 저장소 구조
+
+- `src/Malco/`: HUD 본체(NativeAOT). `Link/`(게임 연결·읽기), `Scene/`(표시 → 도형), `Shell/`(트레이·단축키·종료), `Panel/`(게임 안 설정 창과 로컬 서버), `Settings/`·`Configuration/`(설정), `Shared/`(게임 자료 해석), `Updates/`, `Telemetry/`
+- `src/Malco.Launcher/`: 시작·업데이트·되돌리기(NativeAOT)
+- `src/Malco.Telemetry/`: 익명 사용 통계 전송 라이브러리
+- `tests/`: `Malco.ContractTests`(본체), `Malco.Launcher.Tests`, `Malco.Telemetry.Tests`
+- `packaging/installer/`: Inno Setup 스크립트와 언어 파일, `branding/`: 아이콘
+- `build.ps1`, `create-release-payload.ps1`, `package-installer.ps1`: 빌드·릴리스 스크립트
+
+## 라이선스·고지
+
+[MIT 라이선스](LICENSE)입니다. 배포되는 `versions\<버전>\licenses\`에 `BwrApi.Client`와 .NET 런타임의 라이선스·고지가 들어 있습니다(`LICENSE.txt`는 Malco 라이선스).

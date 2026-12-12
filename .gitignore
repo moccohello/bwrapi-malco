@@ -3,9 +3,6 @@ obj/
 .vs/
 .vscode/
 .idea/
-.venv/
-__pycache__/
-*.pyc
 *.obj
 *.pdb
 *.user
@@ -21,12 +18,8 @@ TestResults/
 coverage/
 publish/
 artifacts/
-.malco-win-release-*/
-tmp_*.bin
-tmp_*.pem
-temp_verify.fsx
-development/
-.agents/
-.codex/
 .DS_Store
 Thumbs.db
+*.pem
+*.pfx
+*.key
