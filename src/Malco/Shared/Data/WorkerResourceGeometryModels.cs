@@ -1,13 +1,11 @@
 using System;
 using System.Collections.Generic;
-using Malco.Models;
 
 namespace Malco.Data
 {
     internal sealed class MineralBaseCandidate
     {
-        public string Key { get; set; }
-        public StableIdentity ResourceIdentity { get; set; }
+        public ulong Id { get; set; }
         public int UnitId { get; set; }
         public int MapX { get; set; }
         public int MapY { get; set; }
@@ -15,10 +13,21 @@ namespace Malco.Data
         public int MineralPatchCount { get; set; }
     }
 
-    internal sealed class MineralCluster
+    internal struct MineralCluster
     {
-        public List<Tuple<int, int>> Fields { get; set; }
-        public int CenterX { get; set; }
-        public int CenterY { get; set; }
+        public int Start;
+        public int Count;
+        public int CenterX;
+        public int CenterY;
+    }
+
+    internal sealed class MineralClusterSet
+    {
+        internal readonly List<FrameUnit> Sorted = new List<FrameUnit>();
+        internal readonly List<MapPoint> Members = new List<MapPoint>();
+        internal readonly List<MineralCluster> Clusters = new List<MineralCluster>();
+        internal readonly Dictionary<ulong, int> ClusterById = new Dictionary<ulong, int>();
+        internal int[] Chosen = Array.Empty<int>();
+        internal MineralBaseCandidate[] ClusterBase = Array.Empty<MineralBaseCandidate>();
     }
 }

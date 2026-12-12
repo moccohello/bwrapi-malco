@@ -1,169 +1,133 @@
-using System;
 using System.Collections.Generic;
-using System.Linq;
 using Malco.Models;
 
 namespace Malco.Data
 {
     internal sealed class MineralWorkerAssignmentProjector
     {
-        private static readonly long AssignmentRetentionTicks =
-            TimeSpan.FromMilliseconds(250d).Ticks;
-        private readonly WorkerResourceAssignmentTracker<StableIdentity> _assignments =
-            new WorkerResourceAssignmentTracker<StableIdentity>();
+        private const int MiningOrderId = 90;
+        private const int AssignmentRetentionFrames = 6;
 
-        public List<MineralWorkerGroup> Build(
-            IList<BwrApiRuntimeUnit> localUnits,
-            IList<BwrApiRuntimeUnit> allUnits,
-            DateTime capturedAt,
-            ISet<StableIdentity> gasAssignments)
+        private readonly WorkerResourceAssignmentTracker _assignments = new WorkerResourceAssignmentTracker();
+        private readonly MineralClusterSet _clusters = new MineralClusterSet();
+        private readonly ReusePool<MineralBaseCandidate> _candidatePool = new ReusePool<MineralBaseCandidate>();
+        private readonly ReusePool<MineralWorkerGroup> _groupPool = new ReusePool<MineralWorkerGroup>();
+        private readonly List<MineralBaseCandidate> _bases = new List<MineralBaseCandidate>();
+        private readonly List<MineralBaseCandidate> _primaryBases = new List<MineralBaseCandidate>();
+        private readonly Dictionary<ulong, MineralBaseCandidate> _basesById = new Dictionary<ulong, MineralBaseCandidate>();
+        private readonly Dictionary<ulong, int> _workerCountsByBase = new Dictionary<ulong, int>();
+        private readonly HashSet<ulong> _observedWorkers = new HashSet<ulong>();
+
+        public void Build(
+            List<FrameUnit> localUnits,
+            List<FrameUnit> mineralFields,
+            int gameFrame,
+            HashSet<ulong> gasWorkers,
+            List<MineralWorkerGroup> output)
         {
-            var mineralFields = allUnits
-                .Where(WorkerResourceSemantics.IsLiveMineralField)
-                .Select(RuntimeUnitCoordinates.Resolve)
-                .Where(WorkerResourceGeometry.IsNonZeroPosition)
-                .ToList();
-            var bases = localUnits
-                .Where(unit =>
-                    (unit.UnitId == 106 ||
-                     unit.UnitId == 131 ||
-                     unit.UnitId == 132 ||
-                     unit.UnitId == 133 ||
-                     unit.UnitId == 154) &&
-                    !RuntimeUnitSemantics.IsLiftedBuilding(unit))
-                .Select((unit, index) =>
+            output.Clear();
+            _candidatePool.Reset();
+            _groupPool.Reset();
+            _bases.Clear();
+            var order = 0;
+            for (var index = 0; index < localUnits.Count; index++)
+            {
+                var unit = localUnits[index];
+                if (!unit.IsResourceDepot || unit.IsLifted) continue;
+
+                var candidateOrder = order++;
+                var position = new MapPoint(unit.X, unit.Y);
+                if (!WorkerResourceGeometry.IsNonZeroPosition(position))
                 {
-                    Tuple<int, int> position =
-                        RuntimeUnitCoordinates.Resolve(unit);
-                    var sourceIdentity = unit.SourceIdentity.IsEmpty
-                        ? StableIdentity.Create(
-                            "base",
-                            "position:" + WorkerResourceGeometry.BuildPositionKey(position))
-                        : StableIdentity.Create("base", unit.SourceIdentity.Value);
-                    return new MineralBaseCandidate
-                    {
-                        Key = sourceIdentity.Value,
-                        ResourceIdentity = sourceIdentity,
-                        UnitId = unit.UnitId,
-                        MapX = position.Item1,
-                        MapY = position.Item2,
-                        Order = index
-                    };
-                })
-                .Where(candidate =>
-                    WorkerResourceGeometry.IsNonZeroPosition(
-                        Tuple.Create(candidate.MapX, candidate.MapY)))
-                .ToList();
-            var mineralClusters =
-                WorkerResourceGeometry.BuildMineralClusters(mineralFields);
-            var primaryBases = WorkerResourceGeometry.SelectMineralClusterBases(
-                bases,
-                mineralClusters);
-            if (primaryBases.Count == 0)
+                    continue;
+                }
+
+                var candidate = _candidatePool.Next();
+                candidate.Id = unit.Id;
+                candidate.UnitId = unit.UnitType;
+                candidate.MapX = position.X;
+                candidate.MapY = position.Y;
+                candidate.Order = candidateOrder;
+                candidate.MineralPatchCount = 0;
+                _bases.Add(candidate);
+            }
+
+            WorkerResourceGeometry.BuildMineralClusters(mineralFields, _clusters);
+            WorkerResourceGeometry.SelectMineralClusterBases(_bases, _clusters, _primaryBases);
+            if (_primaryBases.Count == 0)
             {
                 _assignments.Clear();
-                return new List<MineralWorkerGroup>();
+                return;
             }
 
-            var workerCountsByBase =
-                new Dictionary<string, int>(StringComparer.Ordinal);
-            var basesByKey = primaryBases.ToDictionary(
-                candidate => candidate.Key,
-                StringComparer.Ordinal);
-            var observedWorkerKeys = new HashSet<StableIdentity>();
-            foreach (var worker in
-                     localUnits.Where(unit => unit != null && unit.IsWorker))
+            _workerCountsByBase.Clear();
+            _basesById.Clear();
+            for (var index = 0; index < _primaryBases.Count; index++)
             {
-                observedWorkerKeys.Add(worker.SourceIdentity);
-                var isTrackedGasTransition =
-                    WorkerOrderSemantics.IsGenericHarvest(worker.OrderId) &&
-                    gasAssignments.Contains(worker.SourceIdentity);
-                if (WorkerOrderSemantics.IsGas(worker.OrderId) ||
-                    isTrackedGasTransition ||
-                    !WorkerOrderSemantics.IsMineral(worker.OrderId))
+                _basesById[_primaryBases[index].Id] = _primaryBases[index];
+            }
+
+            _observedWorkers.Clear();
+            for (var index = 0; index < localUnits.Count; index++)
+            {
+                var worker = localUnits[index];
+                if (!worker.IsWorker) continue;
+
+                _observedWorkers.Add(worker.Id);
+                if (IsOnGas(worker, gasWorkers) || !WorkerOrderSemantics.IsMineral(worker.Order))
                 {
-                    string transitionPreviousKey;
-                    var hasTransitionPrevious = _assignments.TryGet(
-                        worker.SourceIdentity,
-                        out transitionPreviousKey);
-                    if (!WorkerOrderSemantics.IsGas(worker.OrderId) &&
-                        !isTrackedGasTransition &&
-                        WorkerResourceSemantics.CanRetainTransition(
-                            worker,
-                            hasTransitionPrevious))
-                    {
-                        continue;
-                    }
-                    _assignments.Remove(worker.SourceIdentity);
+                    if (!IsOnGas(worker, gasWorkers) && KeepsAssignmentWhileTransitioning(worker)) continue;
+                    _assignments.Remove(worker.Id);
                     continue;
                 }
 
-                var baseCandidate =
-                    WorkerResourceTargetResolver.ResolveMineralBase(
-                        worker,
-                        mineralFields,
-                        primaryBases);
-                string previousKey;
-                var hasPrevious = _assignments.TryGet(
-                    worker.SourceIdentity,
-                    out previousKey);
-                var key =
-                    worker.OrderId == 90 &&
-                    hasPrevious &&
-                    basesByKey.ContainsKey(previousKey)
-                        ? previousKey
-                        : baseCandidate?.Key;
-                if (string.IsNullOrEmpty(key) &&
-                    hasPrevious &&
-                    basesByKey.ContainsKey(previousKey))
-                {
-                    key = previousKey;
-                }
-                if (string.IsNullOrEmpty(key) ||
-                    !basesByKey.ContainsKey(key))
-                {
-                    continue;
-                }
+                var resource = ResolveBase(worker);
+                if (resource == 0 || !_basesById.ContainsKey(resource)) continue;
 
-                _assignments.Set(
-                    worker.SourceIdentity,
-                    key,
-                    capturedAt.Ticks);
+                _assignments.Set(worker.Id, resource, gameFrame);
             }
             _assignments.PruneMissing(
-                observedWorkerKeys,
-                capturedAt.Ticks,
-                AssignmentRetentionTicks);
-            foreach (var key in _assignments.ResourceKeys)
+                _observedWorkers,
+                gameFrame,
+                AssignmentRetentionFrames);
+            foreach (var assignment in _assignments.Assignments)
             {
-                if (string.IsNullOrEmpty(key) ||
-                    !basesByKey.ContainsKey(key))
-                {
-                    continue;
-                }
-                int count;
-                workerCountsByBase.TryGetValue(key, out count);
-                workerCountsByBase[key] = count + 1;
+                var resource = assignment.Resource;
+                if (!_basesById.ContainsKey(resource)) continue;
+                _workerCountsByBase.TryGetValue(resource, out var count);
+                _workerCountsByBase[resource] = count + 1;
             }
 
-            return primaryBases
-                .Select(baseCandidate =>
-                {
-                    int workerCount;
-                    workerCountsByBase.TryGetValue(
-                        baseCandidate.Key,
-                        out workerCount);
-                    return new MineralWorkerGroup
-                    {
-                        BaseIdentity = baseCandidate.ResourceIdentity,
-                        UnitId = baseCandidate.UnitId,
-                        MapX = baseCandidate.MapX,
-                        MapY = baseCandidate.MapY,
-                        WorkerCount = workerCount,
-                        MineralPatchCount = baseCandidate.MineralPatchCount
-                    };
-                })
-                .ToList();
+            for (var index = 0; index < _primaryBases.Count; index++)
+            {
+                var baseCandidate = _primaryBases[index];
+                _workerCountsByBase.TryGetValue(baseCandidate.Id, out var workerCount);
+                var group = _groupPool.Next();
+                group.BaseId = baseCandidate.Id;
+                group.UnitId = baseCandidate.UnitId;
+                group.MapX = baseCandidate.MapX;
+                group.MapY = baseCandidate.MapY;
+                group.WorkerCount = workerCount;
+                group.MineralPatchCount = baseCandidate.MineralPatchCount;
+                output.Add(group);
+            }
+        }
+
+        private static bool IsOnGas(FrameUnit worker, HashSet<ulong> gasWorkers) =>
+            WorkerOrderSemantics.IsGas(worker.Order) ||
+            (WorkerOrderSemantics.IsGenericHarvest(worker.Order) && gasWorkers.Contains(worker.Id));
+
+        private bool KeepsAssignmentWhileTransitioning(FrameUnit worker) =>
+            WorkerOrderSemantics.IsResourceTransition(worker.Order) && _assignments.TryGet(worker.Id, out _);
+
+        private ulong ResolveBase(FrameUnit worker)
+        {
+            var hasPrevious = _assignments.TryGet(worker.Id, out var previous) &&
+                              _basesById.ContainsKey(previous);
+            if (worker.Order == MiningOrderId && hasPrevious) return previous;
+
+            var resource = WorkerResourceTargetResolver.ResolveMineralBase(worker, _clusters, _primaryBases)?.Id ?? 0;
+            return resource == 0 && hasPrevious ? previous : resource;
         }
 
         public void ResetSessionState()

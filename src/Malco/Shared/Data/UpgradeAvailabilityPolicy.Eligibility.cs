@@ -1,73 +1,96 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
-using System.Linq;
 using Malco.Models;
 
 namespace Malco.Data
 {
+    internal sealed class UpgradePolicyScratch
+    {
+        internal readonly ReusePool<UpgradeState> States = new ReusePool<UpgradeState>();
+        internal readonly HashSet<int> CompletedBuildings = new HashSet<int>();
+        internal readonly Dictionary<int, int> CompletedLevels = new Dictionary<int, int>();
+        internal readonly List<FrameUnit> Producers = new List<FrameUnit>();
+        internal readonly HashSet<(int ParentType, ulong Addon)> AddonParents = new HashSet<(int, ulong)>();
+        internal readonly HashSet<int> Blocked = new HashSet<int>();
+        internal readonly Dictionary<int, int> CodeIndex = new Dictionary<int, int>();
+        internal readonly Dictionary<(int Code, bool Complete), int> GroupIndex =
+            new Dictionary<(int, bool), int>();
+        internal readonly List<UpgradeState> Slots = new List<UpgradeState>();
+        internal readonly HashSet<(int Code, bool Complete)> Seen = new HashSet<(int, bool)>();
+
+        public void Reset() => States.Reset();
+    }
+
     internal static partial class UpgradeAvailabilityPolicy
     {
-        internal static List<UpgradeState> BuildPrerequisiteAvailableUpgradeStates(
+        internal static void AppendPrerequisiteAvailableUpgradeStates(
             Race race,
-            IEnumerable<UnitCount> buildingCounts,
-            IEnumerable<UpgradeState> knownStates,
-            BwrApiRuntimeSnapshot runtime = null,
-            IEnumerable<BwrApiRuntimeUnit> localUnits = null)
+            IReadOnlyList<UnitCount> buildingCounts,
+            IReadOnlyList<UpgradeState> knownStates,
+            FramePerspective perspective,
+            FrameSnapshot frame,
+            List<FrameUnit> localUnits,
+            UpgradePolicyScratch scratch,
+            List<UpgradeState> output)
         {
-            var countList = (buildingCounts ?? new UnitCount[0])
-                .Where(count => count != null)
-                .ToList();
-            var completedBuildings = new HashSet<int>(
-                countList
-                    .Where(count => count.CompletedCount > 0)
-                    .Select(count => count.UnitId));
-            if (completedBuildings.Count == 0)
+            var completedBuildings = scratch.CompletedBuildings;
+            completedBuildings.Clear();
+            for (var index = 0; index < buildingCounts.Count; index++)
             {
-                return new List<UpgradeState>();
+                var count = buildingCounts[index];
+                if (count.CompletedCount > 0) completedBuildings.Add(count.UnitId);
             }
 
-            var completedBuildingCounts = countList
-                .GroupBy(count => count.UnitId)
-                .ToDictionary(group => group.Key, group => group.Sum(count => count.CompletedCount));
-            var completedLevels = BuildCompletedUpgradeLevels(knownStates);
-            var busyProducerCounts = BuildBusyProducerCounts(knownStates);
-            return UpgradeOpportunityRules
-                .Where(rule => rule.Race == race && HasRequiredBuildings(rule, completedBuildings))
-                .Select(rule => BuildPrerequisiteAvailableUpgradeState(
-                    rule,
-                    completedBuildings,
-                    completedBuildingCounts,
-                    completedLevels,
-                    busyProducerCounts,
-                    runtime,
-                    localUnits))
-                .Where(state => state != null)
-                .ToList();
+            if (completedBuildings.Count == 0)
+            {
+                return;
+            }
+
+            BuildCompletedUpgradeLevels(knownStates, scratch.CompletedLevels);
+            var producers = scratch.Producers;
+            producers.Clear();
+            scratch.AddonParents.Clear();
+            for (var index = 0; index < localUnits.Count; index++)
+            {
+                var unit = localUnits[index];
+                if (unit.Completed == true && unit.IsBuilding &&
+                    unit.Hallucination != true && !unit.IsLifted)
+                {
+                    producers.Add(unit);
+                    if (unit.Addon != 0) scratch.AddonParents.Add((unit.UnitType, unit.Addon));
+                }
+            }
+
+            for (var index = 0; index < UpgradeOpportunityRules.Length; index++)
+            {
+                var rule = UpgradeOpportunityRules[index];
+                if (rule.Race != race || !HasRequiredBuildings(rule, completedBuildings)) continue;
+
+                var state = BuildPrerequisiteAvailableUpgradeState(rule, completedBuildings, scratch, perspective, frame);
+                if (state != null) output.Add(state);
+            }
         }
 
         private static UpgradeState BuildPrerequisiteAvailableUpgradeState(
             UpgradeOpportunityRule rule,
             HashSet<int> completedBuildings,
-            IDictionary<int, int> completedBuildingCounts,
-            IDictionary<string, int> completedLevels,
-            IDictionary<string, int> busyProducerCounts,
-            BwrApiRuntimeSnapshot runtime,
-            IEnumerable<BwrApiRuntimeUnit> localUnits)
+            UpgradePolicyScratch scratch,
+            FramePerspective perspective,
+            FrameSnapshot frame)
         {
-            if (rule != null && !rule.IsUpgrade && NonResearchTechTypeIds.Contains(rule.Index))
+            if (rule.Kind == TechTreeItemKind.Tech && NonResearchTechTypeIds.Contains(rule.Index))
             {
                 return null;
             }
 
             var level = 0;
             var displayLevel = 0;
-            if (rule.IsUpgrade)
+            var maxLevel = 1;
+            if (rule.Kind == TechTreeItemKind.Upgrade)
             {
-                completedLevels.TryGetValue(rule.StateKey, out level);
-                int? mapMaxLevel = null;
-                runtime?.UpgradeMaxLevels.TryGetValue(rule.Index, out mapMaxLevel);
-                var maxLevel = mapMaxLevel ?? Math.Max(1, BwapiBroodWarTables.GetUpgradeMaxLevel(rule.Index));
+                scratch.CompletedLevels.TryGetValue(rule.Index, out level);
+                perspective.UpgradeMaxLevels.TryGetValue(rule.Index, out var mapMaxLevel);
+                maxLevel = mapMaxLevel ?? FramePerspective.MaxRepeats(frame, rule.Index);
                 if (level >= maxLevel)
                 {
                     return null;
@@ -79,176 +102,87 @@ namespace Malco.Data
                 }
                 displayLevel = level > 0 ? nextLevel : 0;
             }
-            else if (rule.IsUnitMorph && HasCompletedMorphTarget(rule, completedBuildings))
+            else if (rule.Kind == TechTreeItemKind.Unit && HasCompletedMorphTarget(rule, completedBuildings))
             {
                 return null;
             }
-            else if (!rule.IsUnitMorph && runtime != null &&
-                     runtime.TechAvailability.TryGetValue(rule.Index, out bool? permitted) &&
+            else if (rule.Kind == TechTreeItemKind.Tech &&
+                     perspective.TechAvailability.TryGetValue(rule.Index, out bool? permitted) &&
                      permitted == false)
             {
                 return null;
             }
 
-            return new UpgradeState
-            {
-                StateKey = rule.StateKey,
-                Name = BuildOpportunityStateName(rule, displayLevel),
-                Level = displayLevel,
-                ProgressPercent = 0d,
-                SecondsRemaining = 0,
-                SecondsRemainingPrecise = 0d,
-                IsComplete = false,
-                IsInProgress = false,
-                IsAvailable = true,
-                // Opportunity stays visible while its producer is busy or
-                // readiness cannot be confirmed; it is not a canResearch result.
-                IsBlocked = localUnits == null
-                    ? IsProducerBusy(rule, completedBuildingCounts, busyProducerCounts)
-                    : !HasUsableProducer(rule, localUnits)
-            };
+            var state = scratch.States.Next();
+            state.Kind = rule.Kind;
+            state.Id = rule.Index;
+            state.Level = displayLevel;
+            state.MaxLevel = maxLevel;
+            state.ProgressPercent = 0d;
+            state.SecondsRemaining = 0;
+            state.SecondsRemainingPrecise = 0d;
+            state.IsComplete = false;
+            state.IsInProgress = false;
+            state.IsAvailable = true;
+            state.IsBlocked = !HasUsableProducer(rule, scratch);
+            return state;
         }
 
-        private static bool HasUsableProducer(
-            UpgradeOpportunityRule rule,
-            IEnumerable<BwrApiRuntimeUnit> localUnits)
+        private static bool HasUsableProducer(UpgradeOpportunityRule rule, UpgradePolicyScratch scratch)
         {
+            var units = scratch.Producers;
             const int researchTechOrder = 75;
             const int upgradeOrder = 76;
-            var units = localUnits.Where(unit => unit.IsCompleted && unit.IsBuilding &&
-                !unit.IsHallucination && !RuntimeUnitSemantics.IsLiftedBuilding(unit)).ToList();
-            var producerTypes = new HashSet<int>(GetProducerGroup(rule));
-            return units.Any(producer => producerTypes.Contains(producer.UnitId) &&
-                producer.IsResearching == false && producer.IsUpgrading == false &&
-                producer.OrderId != researchTechOrder && producer.OrderId != upgradeOrder &&
-                (rule.Race != Race.Protoss || producer.IsPowered == true) &&
-                (rule.Race != Race.Terran || rule.RequiredBuildingGroups.Length < 2 ||
-                 units.Any(parent => rule.RequiredBuildingGroups[0].Contains(parent.UnitId) &&
-                     !string.IsNullOrEmpty(producer.UnitTag) &&
-                     string.Equals(parent.AddonUnitTag, producer.UnitTag, StringComparison.Ordinal))));
-        }
+            var producerTypes = rule.ProducerGroup;
+            for (var index = 0; index < units.Count; index++)
+            {
+                var producer = units[index];
+                if (Array.IndexOf(producerTypes, producer.UnitType) < 0 ||
+                    producer.Researching != false || producer.Upgrading != false ||
+                    producer.Order == researchTechOrder || producer.Order == upgradeOrder ||
+                    (rule.Race == Race.Protoss && producer.Powered != true))
+                {
+                    continue;
+                }
 
-        private static string BuildOpportunityStateName(UpgradeOpportunityRule rule, int displayLevel)
-        {
-            if (rule == null)
-            {
-                return "Upgrade";
+                if (rule.Race != Race.Terran || rule.RequiredBuildingGroups.Length < 2)
+                {
+                    return true;
+                }
+
+                foreach (var parentType in rule.RequiredBuildingGroups[0])
+                {
+                    if (scratch.AddonParents.Contains((parentType, producer.Id))) return true;
+                }
             }
-            if (rule.IsUpgrade)
-            {
-                return BuildUpgradeStateName(rule.Index, displayLevel);
-            }
-            if (rule.IsUnitMorph)
-            {
-                return "Morph " + BwapiBroodWarTables.GetUnitTypeInfo(rule.Index).Name;
-            }
-            return "Tech " + BwapiBroodWarTables.GetTechTypeName(rule.Index);
+
+            return false;
         }
 
         private static bool HasCompletedMorphTarget(UpgradeOpportunityRule rule, HashSet<int> completedBuildings)
         {
-            if (rule == null || completedBuildings == null)
+            if (rule.Index == UnitIds.Lair)
             {
-                return false;
-            }
-            if (rule.Index == 132)
-            {
-                return completedBuildings.Contains(132) || completedBuildings.Contains(133);
+                return completedBuildings.Contains(UnitIds.Lair) || completedBuildings.Contains(UnitIds.Hive);
             }
             return completedBuildings.Contains(rule.Index);
         }
 
-        private static Dictionary<string, int> BuildCompletedUpgradeLevels(IEnumerable<UpgradeState> knownStates)
+        private static void BuildCompletedUpgradeLevels(IReadOnlyList<UpgradeState> knownStates, Dictionary<int, int> levels)
         {
-            var levels = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-            foreach (var state in knownStates ?? new UpgradeState[0])
+            levels.Clear();
+            for (var index = 0; index < knownStates.Count; index++)
             {
-                if (state == null || !state.IsComplete)
+                var state = knownStates[index];
+                if (!state.IsComplete || state.Kind != TechTreeItemKind.Upgrade)
                 {
                     continue;
                 }
-                var key = GetUpgradeStateKey(state);
-                if (string.IsNullOrEmpty(key) || !key.StartsWith("upgrade:", StringComparison.OrdinalIgnoreCase))
+                if (!levels.TryGetValue(state.Id, out var current) || state.Level > current)
                 {
-                    continue;
-                }
-                int current;
-                if (!levels.TryGetValue(key, out current) || state.Level > current)
-                {
-                    levels[key] = state.Level;
+                    levels[state.Id] = state.Level;
                 }
             }
-            return levels;
-        }
-
-        private static Dictionary<string, int> BuildBusyProducerCounts(IEnumerable<UpgradeState> knownStates)
-        {
-            var busy = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-            foreach (var state in knownStates ?? new UpgradeState[0])
-            {
-                if (state == null ||
-                    !(state.IsInProgress || state.SecondsRemainingPrecise > 0d || state.SecondsRemaining > 0))
-                {
-                    continue;
-                }
-                var key = GetUpgradeStateKey(state);
-                UpgradeOpportunityRule rule;
-                if (string.IsNullOrEmpty(key) || !UpgradeOpportunityRuleByStateKey.TryGetValue(key, out rule))
-                {
-                    continue;
-                }
-                var producerKey = BuildProducerGroupKey(rule);
-                if (!string.IsNullOrEmpty(producerKey))
-                {
-                    int count;
-                    busy.TryGetValue(producerKey, out count);
-                    busy[producerKey] = count + 1;
-                }
-            }
-            return busy;
-        }
-
-        private static bool IsProducerBusy(
-            UpgradeOpportunityRule rule,
-            IDictionary<int, int> completedBuildingCounts,
-            IDictionary<string, int> busyProducerCounts)
-        {
-            var producerKey = BuildProducerGroupKey(rule);
-            int busyCount;
-            if (string.IsNullOrEmpty(producerKey) ||
-                busyProducerCounts == null ||
-                !busyProducerCounts.TryGetValue(producerKey, out busyCount) ||
-                busyCount <= 0)
-            {
-                return false;
-            }
-            var completedProducers = 0;
-            foreach (var unitId in GetProducerGroup(rule))
-            {
-                int count;
-                if (completedBuildingCounts != null && completedBuildingCounts.TryGetValue(unitId, out count))
-                {
-                    completedProducers += count;
-                }
-            }
-            return completedProducers <= busyCount;
-        }
-
-        private static string BuildProducerGroupKey(UpgradeOpportunityRule rule)
-        {
-            return string.Join(",", GetProducerGroup(rule)
-                .OrderBy(unitId => unitId)
-                .Select(unitId => unitId.ToString(CultureInfo.InvariantCulture)));
-        }
-
-        private static IEnumerable<int> GetProducerGroup(UpgradeOpportunityRule rule)
-        {
-            if (rule == null || rule.RequiredBuildingGroups == null || rule.RequiredBuildingGroups.Length == 0)
-            {
-                return new int[0];
-            }
-            var producerGroupIndex = rule.Race == Race.Terran && rule.RequiredBuildingGroups.Length > 1 ? 1 : 0;
-            return rule.RequiredBuildingGroups[producerGroupIndex] ?? new int[0];
         }
 
         private static bool HasUpgradeTierRequirement(
@@ -256,40 +190,52 @@ namespace Malco.Data
             int nextLevel,
             HashSet<int> completedBuildings)
         {
-            if (rule == null || nextLevel <= 1)
+            if (nextLevel <= 1)
             {
                 return true;
             }
-            if (rule.Race == Race.Terran)
+
+            switch (rule.Index)
             {
-                return TerranThreeLevelUpgradeIds.Contains(rule.Index) && completedBuildings.Contains(116);
+                case 0: case 1: case 2: case 7: case 8: case 9:
+                    return completedBuildings.Contains(UnitIds.ScienceFacility);
+                case 3: case 4: case 10: case 11: case 12:
+                    return completedBuildings.Contains(UnitIds.Hive) ||
+                           (nextLevel == 2 && completedBuildings.Contains(UnitIds.Lair));
+                case 5: case 13:
+                    return completedBuildings.Contains(UnitIds.TemplarArchives);
+                case 6: case 14:
+                    return completedBuildings.Contains(UnitIds.FleetBeacon);
+                case 15:
+                    return completedBuildings.Contains(UnitIds.CyberneticsCore);
+                default:
+                    return false;
             }
-            if (rule.Race == Race.Zerg && ZergHatcheryTierUpgradeIds.Contains(rule.Index))
-            {
-                return nextLevel == 2
-                    ? completedBuildings.Contains(132) || completedBuildings.Contains(133)
-                    : completedBuildings.Contains(133);
-            }
-            if (rule.Race == Race.Protoss)
-            {
-                if (ProtossGroundThreeLevelUpgradeIds.Contains(rule.Index))
-                {
-                    return completedBuildings.Contains(165);
-                }
-                if (ProtossAirThreeLevelUpgradeIds.Contains(rule.Index))
-                {
-                    return completedBuildings.Contains(169);
-                }
-            }
-            return false;
         }
 
         private static bool HasRequiredBuildings(UpgradeOpportunityRule rule, HashSet<int> completedBuildings)
         {
-            return rule != null &&
-                   rule.RequiredBuildingGroups != null &&
-                   rule.RequiredBuildingGroups.Length > 0 &&
-                   rule.RequiredBuildingGroups.All(group => group != null && group.Any(completedBuildings.Contains));
+            if (rule.RequiredBuildingGroups.Length == 0)
+            {
+                return false;
+            }
+
+            foreach (var group in rule.RequiredBuildingGroups)
+            {
+                var found = false;
+                for (var index = 0; index < group.Length; index++)
+                {
+                    if (completedBuildings.Contains(group[index]))
+                    {
+                        found = true;
+                        break;
+                    }
+                }
+
+                if (!found) return false;
+            }
+
+            return true;
         }
     }
 }

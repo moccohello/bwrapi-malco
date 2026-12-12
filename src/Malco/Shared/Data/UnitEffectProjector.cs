@@ -1,14 +1,26 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
-using System.Linq;
 using Malco.Models;
 
 namespace Malco.Data
 {
-    // Adds lasting-spell timers and burrowed Zerg markers for units the
-    // perspective player can see. Status timers tick once every 8 frames;
-    // spell units and bullets count down in frames.
+    internal sealed class UnitEffectScratch
+    {
+        internal readonly ReusePool<UnitSpatialState> States = new ReusePool<UnitSpatialState>();
+        internal readonly ReusePool<UnitEffect> Effects = new ReusePool<UnitEffect>();
+        internal readonly ReusePool<CargoUnitCount> Cargo = new ReusePool<CargoUnitCount>();
+        internal readonly List<UnitEffect> EffectBuffer = new List<UnitEffect>();
+        internal readonly Dictionary<ulong, UnitSpatialState> ByUnit = new Dictionary<ulong, UnitSpatialState>();
+        internal readonly Dictionary<ulong, UnitSpatialState> BurrowGroups = new Dictionary<ulong, UnitSpatialState>();
+
+        public void Reset()
+        {
+            States.Reset();
+            Effects.Reset();
+            Cargo.Reset();
+        }
+    }
+
     internal static class UnitEffectProjector
     {
         internal const int StatusTimerFrames = 8;
@@ -16,175 +28,177 @@ namespace Malco.Data
         internal const int IrradiateTotalTicks = 75;
         private const int DarkSwarmUnitId = 202;
         private const int DisruptionWebUnitId = 105;
+        private const ulong BurrowEntity = 1UL << 62;
+        private const ulong StormEntity = 1UL << 63;
+        private static readonly Comparison<CargoUnitCount> ByUnitId =
+            (left, right) => left.UnitId.CompareTo(right.UnitId);
 
         public static void Append(
             List<UnitSpatialState> states,
-            IEnumerable<BwrApiRuntimeUnit> units,
-            IEnumerable<BwrApiRuntimeSpellArea> storms)
+            ReadOnlySpan<FrameUnit> units,
+            IReadOnlyList<StormArea> storms,
+            UnitEffectScratch scratch)
         {
-            var byTag = states
-                .Where(state => !string.IsNullOrEmpty(state.UnitTag))
-                .ToDictionary(state => state.UnitTag, StringComparer.Ordinal);
-            var burrowGroups = new Dictionary<Tuple<int, int, int>, UnitSpatialState>();
-            foreach (var unit in (units ?? Enumerable.Empty<BwrApiRuntimeUnit>()).Where(IsPresent))
+            var byUnit = scratch.ByUnit;
+            byUnit.Clear();
+            for (var index = 0; index < states.Count; index++)
             {
-                var effects = BuildEffects(unit);
-                var position = RuntimeUnitCoordinates.Resolve(unit);
-                if (unit.IsBurrowed == true && IsZerg(unit))
+                if (states[index].Handle != 0) byUnit.Add(states[index].Handle, states[index]);
+            }
+
+            var burrowGroups = scratch.BurrowGroups;
+            burrowGroups.Clear();
+            var effects = scratch.EffectBuffer;
+            for (var index = 0; index < units.Length; index++)
+            {
+                var unit = units[index];
+                if (!IsPresent(unit)) continue;
+
+                FillEffects(unit, effects, scratch.Effects);
+                if (unit.Burrowed == true && unit.Race == Race.Zerg)
                 {
-                    // A burrowed caster keeps its own badge; other units stack per owner and spot.
-                    var key = Tuple.Create(unit.OwnerId, position.Item1, position.Item2);
-                    UnitSpatialState group;
-                    if (!byTag.TryGetValue(unit.UnitTag, out group) && !burrowGroups.TryGetValue(key, out group))
+                    var key = BurrowKey(unit);
+                    if (!byUnit.TryGetValue(unit.Id, out var group) &&
+                        !burrowGroups.TryGetValue(key, out group))
                     {
-                        group = NewState(
-                            "burrow:" + unit.OwnerId.ToString(CultureInfo.InvariantCulture) + ":" +
-                            position.Item1.ToString(CultureInfo.InvariantCulture) + ":" +
-                            position.Item2.ToString(CultureInfo.InvariantCulture),
-                            unit,
-                            position);
+                        group = NewState(scratch, key, unit);
                         burrowGroups[key] = group;
                         states.Add(group);
                     }
-                    AddBurrowedUnit(group, unit);
+                    AddBurrowedUnit(group, unit, scratch.Cargo);
                     MergeEffects(group, effects);
                     continue;
                 }
 
                 if (effects.Count == 0) continue;
-                UnitSpatialState state;
-                if (!byTag.TryGetValue(unit.UnitTag, out state))
+                if (!byUnit.TryGetValue(unit.Id, out var state))
                 {
-                    state = NewState(unit.UnitTag, unit, position);
-                    byTag[unit.UnitTag] = state;
+                    state = NewState(scratch, unit.Id, unit);
+                    state.Handle = unit.Id;
+                    byUnit[unit.Id] = state;
                     states.Add(state);
                 }
                 MergeEffects(state, effects);
             }
 
-            foreach (var storm in storms ?? Enumerable.Empty<BwrApiRuntimeSpellArea>())
+            for (var index = 0; index < storms.Count; index++)
             {
-                var state = new UnitSpatialState
-                {
-                    UnitTag = "storm:" + storm.Tag,
-                    Name = "Psionic Storm",
-                    MapX = storm.MapX,
-                    MapY = storm.MapY
-                };
-                state.Effects.Add(new UnitEffect
-                {
-                    Kind = "Psionic Storm",
-                    RemainingFrames = storm.RemainingFrames,
-                    RemainingDamage = StormRemainingDamage(storm.RemainingFrames)
-                });
+                var storm = storms[index];
+                var state = scratch.States.Next();
+                state.Reset();
+                state.Entity = StormEntity | storm.Id;
+                state.MapX = storm.MapX;
+                state.MapY = storm.MapY;
+                var effect = scratch.Effects.Next();
+                effect.Tech = TechIds.PsionicStorm;
+                effect.Kind = "Psionic Storm";
+                effect.RemainingFrames = storm.RemainingFrames;
+                effect.RemainingDamage = null;
+                state.Effects.Add(effect);
                 states.Add(state);
             }
         }
 
-        // Rounded up so an active spell never reads 0s; the HUD counts 24 frames per second.
         public static int DisplaySeconds(UnitEffect effect) => (effect.RemainingFrames + 23) / 24;
 
-        internal static List<UnitEffect> BuildEffects(BwrApiRuntimeUnit unit)
+        private static ulong BurrowKey(FrameUnit unit) =>
+            BurrowEntity | ((ulong)(byte)unit.Owner << 32) | ((ulong)(ushort)unit.X << 16) | (ushort)unit.Y;
+
+        private static void FillEffects(FrameUnit unit, List<UnitEffect> effects, ReusePool<UnitEffect> pool)
         {
-            var effects = new List<UnitEffect>();
-            AddStatus(effects, "Lockdown", unit.LockdownTimer);
-            AddStatus(effects, "Stasis Field", unit.StasisTimer);
-            AddStatus(effects, "Maelstrom", unit.MaelstromTimer);
-            AddStatus(effects, "Defensive Matrix", unit.DefenseMatrixTimer);
-            AddStatus(effects, "Ensnare", unit.EnsnareTimer);
-            AddStatus(effects, "Plague", unit.PlagueTimer);
+            effects.Clear();
+            AddStatus(effects, pool, TechIds.Lockdown, "Lockdown", unit.LockdownTimer);
+            AddStatus(effects, pool, TechIds.StasisField, "Stasis Field", unit.StasisTimer);
+            AddStatus(effects, pool, TechIds.Maelstrom, "Maelstrom", unit.MaelstromTimer);
+            AddStatus(effects, pool, TechIds.DefensiveMatrix, "Defensive Matrix", unit.DefenseMatrixTimer);
+            AddStatus(effects, pool, TechIds.Ensnare, "Ensnare", unit.EnsnareTimer);
+            AddStatus(effects, pool, TechIds.Plague, "Plague", unit.PlagueTimer);
             if (unit.IrradiateTimer is byte irradiate && irradiate != 0)
             {
-                effects.Add(new UnitEffect
-                {
-                    Kind = "Irradiate",
-                    RemainingFrames = irradiate * StatusTimerFrames,
-                    // Irradiate only damages organic units.
-                    RemainingDamage = IsOrganic(unit)
-                        ? (IrradiateTotalDamage * irradiate + IrradiateTotalTicks - 1) / IrradiateTotalTicks
-                        : (int?)null
-                });
+                var effect = pool.Next();
+                effect.Tech = TechIds.Irradiate;
+                effect.Kind = "Irradiate";
+                effect.RemainingFrames = irradiate * StatusTimerFrames;
+                effect.RemainingDamage = unit.IsOrganic && !unit.IsBuilding
+                    ? (IrradiateTotalDamage * irradiate + IrradiateTotalTicks - 1) / IrradiateTotalTicks
+                    : (int?)null;
+                effects.Add(effect);
             }
-            if ((unit.UnitId == DarkSwarmUnitId || unit.UnitId == DisruptionWebUnitId) &&
+            if ((unit.UnitType == DarkSwarmUnitId || unit.UnitType == DisruptionWebUnitId) &&
                 unit.RemoveTimer is ushort remove && remove != 0)
             {
-                effects.Add(new UnitEffect
-                {
-                    Kind = unit.UnitId == DarkSwarmUnitId ? "Dark Swarm" : "Disruption Web",
-                    RemainingFrames = remove
-                });
+                var swarm = unit.UnitType == DarkSwarmUnitId;
+                var effect = pool.Next();
+                effect.Tech = swarm ? TechIds.DarkSwarm : TechIds.DisruptionWeb;
+                effect.Kind = swarm ? "Dark Swarm" : "Disruption Web";
+                effect.RemainingFrames = remove;
+                effect.RemainingDamage = null;
+                effects.Add(effect);
             }
-            return effects;
         }
 
-        // A storm checks for damage whenever its timer is a multiple of 7
-        // (56 down to 0, nine checks), and one unit takes at most 8 hits of 14.
-        // This is the damage still ahead for a unit that stays inside.
-        internal static int StormRemainingDamage(int remainingFrames)
-        {
-            const int hitInterval = 7, hitDamage = 14, maximumHits = 8, checks = 9;
-            var checksLeft = remainingFrames <= 0 ? 0 : Math.Min(checks, (remainingFrames - 1) / hitInterval + 1);
-            var hitsLeft = checksLeft == checks ? maximumHits : Math.Max(0, checksLeft - 1);
-            return hitsLeft * hitDamage;
-        }
-
-        private static void AddStatus(List<UnitEffect> effects, string kind, byte? timer)
+        private static void AddStatus(List<UnitEffect> effects, ReusePool<UnitEffect> pool, int tech, string kind, byte? timer)
         {
             if (timer is byte ticks && ticks != 0)
-                effects.Add(new UnitEffect { Kind = kind, RemainingFrames = ticks * StatusTimerFrames });
+            {
+                var effect = pool.Next();
+                effect.Tech = tech;
+                effect.Kind = kind;
+                effect.RemainingFrames = ticks * StatusTimerFrames;
+                effect.RemainingDamage = null;
+                effects.Add(effect);
+            }
         }
 
-        private static bool IsPresent(BwrApiRuntimeUnit unit) =>
-            unit != null &&
-            unit.IsVisibleToPerspective &&
-            !string.IsNullOrEmpty(unit.UnitTag) &&
-            unit.IsLoaded != true &&
-            string.IsNullOrEmpty(unit.TransportUnitTag) &&
-            (unit.HitPointsRaw > 0 || unit.UnitId == DarkSwarmUnitId || unit.UnitId == DisruptionWebUnitId);
+        private static bool IsPresent(FrameUnit unit) =>
+            !unit.PositionUnknown &&
+            unit.Visible &&
+            unit.Loaded != true &&
+            unit.Transport == 0 &&
+            (unit.HitPoints > 0 || unit.UnitType == DarkSwarmUnitId || unit.UnitType == DisruptionWebUnitId);
 
-        private static bool IsZerg(BwrApiRuntimeUnit unit) =>
-            unit.IconKey != null && unit.IconKey.StartsWith("zerg/", StringComparison.Ordinal);
-
-        // Marine, Ghost, SCV, Civilian, Firebat, Medic, Dark Templar, Zealot, High Templar.
-        private static readonly HashSet<int> OrganicNonZergUnitIds = new HashSet<int> { 0, 1, 7, 15, 32, 34, 61, 65, 67 };
-
-        private static bool IsOrganic(BwrApiRuntimeUnit unit) =>
-            OrganicNonZergUnitIds.Contains(unit.UnitId) || (IsZerg(unit) && !unit.IsBuilding);
-
-        private static UnitSpatialState NewState(string tag, BwrApiRuntimeUnit unit, Tuple<int, int> position) =>
-            new UnitSpatialState
-            {
-                UnitTag = tag,
-                UnitId = unit.UnitId,
-                Name = unit.Name,
-                IconKey = unit.IconKey,
-                MapX = position.Item1,
-                MapY = position.Item2,
-                HitPointsRaw = unit.HitPointsRaw
-            };
-
-        private static void AddBurrowedUnit(UnitSpatialState group, BwrApiRuntimeUnit unit)
+        private static UnitSpatialState NewState(UnitEffectScratch scratch, ulong entity, FrameUnit unit)
         {
-            var entry = group.BurrowedUnits.FirstOrDefault(item => item.UnitId == unit.UnitId);
-            if (entry == null)
+            var state = scratch.States.Next();
+            state.Reset();
+            state.Entity = entity;
+            state.UnitId = unit.UnitType;
+            state.MapX = unit.X;
+            state.MapY = unit.Y;
+            state.HitPointsRaw = unit.HitPoints;
+            return state;
+        }
+
+        private static void AddBurrowedUnit(UnitSpatialState group, FrameUnit unit, ReusePool<CargoUnitCount> pool)
+        {
+            var entries = group.BurrowedUnits;
+            for (var index = 0; index < entries.Count; index++)
             {
-                group.BurrowedUnits.Add(new CargoUnitCount
-                {
-                    UnitId = unit.UnitId, Name = unit.Name, IconKey = unit.IconKey, Count = 1
-                });
-                group.BurrowedUnits.Sort((left, right) => left.UnitId.CompareTo(right.UnitId));
+                if (entries[index].UnitId != unit.UnitType) continue;
+                entries[index].Count++;
                 return;
             }
-            entry.Count++;
+
+            var entry = pool.Next();
+            entry.UnitId = unit.UnitType;
+            entry.Count = 1;
+            entries.Add(entry);
+            entries.Sort(ByUnitId);
         }
 
-        // Stacked units share one badge, so keep the longest timer of each spell.
         private static void MergeEffects(UnitSpatialState state, List<UnitEffect> effects)
         {
-            foreach (var effect in effects)
+            for (var index = 0; index < effects.Count; index++)
             {
-                var existing = state.Effects.FirstOrDefault(item =>
-                    string.Equals(item.Kind, effect.Kind, StringComparison.Ordinal));
+                var effect = effects[index];
+                UnitEffect existing = null;
+                for (var position = 0; position < state.Effects.Count; position++)
+                {
+                    if (state.Effects[position].Tech != effect.Tech) continue;
+                    existing = state.Effects[position];
+                    break;
+                }
+
                 if (existing == null)
                     state.Effects.Add(effect);
                 else if (effect.RemainingFrames > existing.RemainingFrames)

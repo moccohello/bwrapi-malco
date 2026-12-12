@@ -4,8 +4,8 @@ namespace Malco
 {
     internal sealed class WidgetLayout
     {
-        private const double DefaultCanvasWidth = 1280d;
-        private const double DefaultCanvasHeight = 720d;
+        public const double CanvasWidth = 1280d;
+        public const double CanvasHeight = 720d;
 
         public bool Enabled { get; set; }
 
@@ -60,23 +60,12 @@ namespace Malco
 
             if (!HasRelativeBounds)
             {
-                UpdateRelativeBounds(DefaultCanvasWidth, DefaultCanvasHeight);
+                UpdateRelativeBounds(CanvasWidth, CanvasHeight);
             }
             else if (sizeChanged)
             {
-                UpdateRelativeSize(DefaultCanvasWidth, DefaultCanvasHeight);
+                UpdateRelativeSize(CanvasWidth, CanvasHeight);
             }
-        }
-
-        public void ApplyRelativePosition(double canvasWidth, double canvasHeight)
-        {
-            if (!HasRelativeBounds || canvasWidth <= 0d || canvasHeight <= 0d)
-            {
-                return;
-            }
-
-            X = XRatio * canvasWidth;
-            Y = YRatio * canvasHeight;
         }
 
         public void UpdateRelativeBounds(double canvasWidth, double canvasHeight)
@@ -90,18 +79,6 @@ namespace Malco
             YRatio = ClampRatio(Y / canvasHeight);
             WidthRatio = ClampRatio(Width / canvasWidth);
             HeightRatio = ClampRatio(Height / canvasHeight);
-            HasRelativeBounds = true;
-        }
-
-        public void UpdateRelativePosition(double canvasWidth, double canvasHeight)
-        {
-            if (canvasWidth <= 0d || canvasHeight <= 0d)
-            {
-                return;
-            }
-
-            XRatio = ClampRatio(X / canvasWidth);
-            YRatio = ClampRatio(Y / canvasHeight);
             HasRelativeBounds = true;
         }
 

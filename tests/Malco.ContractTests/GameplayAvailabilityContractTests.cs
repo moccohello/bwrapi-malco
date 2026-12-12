@@ -1,8 +1,5 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
-using BwrApi.Client;
 using Malco.Data;
 using Malco.Models;
 using Xunit;
@@ -18,11 +15,9 @@ namespace Malco.ContractTests
         public void MapTechPermissionSurvivesPrerequisiteInference(bool? permission, bool expected)
         {
             var source = Source(Race.Terran,
-                new[] { Unit(112, "academy") },
-                techs: new[] { new BwrApiSemanticTechV1(0, 0, false, permission, false, 0) });
-            var runtime = new BwrApiSemanticRuntimeMapper().Map(Header(), source);
-            Assert.Equal(permission, runtime.TechAvailability[0]);
-            Assert.Equal(expected, Snapshot(runtime).AvailableUpgrades.Any(item => item.StateKey == "tech:0"));
+                new[] { Unit(112) },
+                techs: new[] { Tech(0, 0, false, permission, false, 0) });
+            Assert.Equal(expected, Snapshot(source).AvailableUpgrades.Any(item => Is(item, TechTreeItemKind.Tech, 0)));
         }
 
         [Theory]
@@ -33,12 +28,10 @@ namespace Malco.ContractTests
         public void MapUpgradeLimitSurvivesPrerequisiteInference(int? maxLevel, int level, bool expected)
         {
             var source = Source(Race.Terran,
-                new[] { Unit(122, "engineering-bay"), Unit(116, "science-facility") },
-                upgrades: new[] { new BwrApiSemanticUpgradeV1(0, 0, (byte)level,
+                new[] { Unit(122), Unit(116) },
+                upgrades: new[] { Upgrade(0, 0, (byte)level,
                     maxLevel.HasValue ? (byte?)maxLevel.Value : null, false, 0) });
-            var runtime = new BwrApiSemanticRuntimeMapper().Map(Header(), source);
-            Assert.Equal(maxLevel, runtime.UpgradeMaxLevels[0]);
-            Assert.Equal(expected, Snapshot(runtime).AvailableUpgrades.Any(item => item.StateKey == "upgrade:0"));
+            Assert.Equal(expected, Snapshot(source).AvailableUpgrades.Any(item => Is(item, TechTreeItemKind.Upgrade, 0)));
         }
 
         [Theory]
@@ -47,30 +40,28 @@ namespace Malco.ContractTests
         [InlineData(true, false)]
         public void ForgeOpportunityDoesNotClaimUnconfirmedPowerIsReady(bool? powered, bool blocked)
         {
-            var runtime = new BwrApiSemanticRuntimeMapper().Map(Header(), Source(Race.Protoss,
-                new[] { Unit(166, "forge", powered: powered) }));
-            Assert.Equal(powered, runtime.Units[0].IsPowered);
-            Assert.Equal(blocked, Snapshot(runtime).AvailableUpgrades.Single(item => item.StateKey == "upgrade:5").IsBlocked);
+            var source = Source(Race.Protoss,
+                new[] { Unit(166, powered: powered) });
+            Assert.Equal(blocked, Snapshot(source).AvailableUpgrades.Single(item => Is(item, TechTreeItemKind.Upgrade, 5)).IsBlocked);
         }
 
         [Theory]
-        [InlineData(null, true)]
-        [InlineData("different-shop", true)]
-        [InlineData("shop", false)]
-        public void MachineShopRequiresAttachmentToItsOwnCompletedFactory(string attachedTag, bool blocked)
+        [InlineData(0UL, true)]
+        [InlineData(9UL, true)]
+        [InlineData(2UL, false)]
+        public void MachineShopRequiresAttachmentToItsOwnCompletedFactory(ulong attached, bool blocked)
         {
-            var runtime = new BwrApiSemanticRuntimeMapper().Map(Header(), Source(Race.Terran,
-                new[] { Unit(113, "factory", addon: attachedTag), Unit(120, "shop") }));
-            Assert.Equal(attachedTag, runtime.Units[0].AddonUnitTag);
-            Assert.Equal(blocked, Snapshot(runtime).AvailableUpgrades.Single(item => item.StateKey == "upgrade:17").IsBlocked);
+            var source = Source(Race.Terran,
+                new[] { Unit(113, 1, addon: attached), Unit(120, 2) });
+            Assert.Equal(blocked, Snapshot(source).AvailableUpgrades.Single(item => Is(item, TechTreeItemKind.Upgrade, 17)).IsBlocked);
         }
 
         [Fact]
         public void ASecondPoweredProducerKeepsOpportunityUsable()
         {
-            var runtime = new BwrApiSemanticRuntimeMapper().Map(Header(), Source(Race.Protoss,
-                new[] { Unit(166, "unpowered", powered: false), Unit(166, "powered", powered: true) }));
-            Assert.False(Snapshot(runtime).AvailableUpgrades.Single(item => item.StateKey == "upgrade:5").IsBlocked);
+            var source = Source(Race.Protoss,
+                new[] { Unit(166, powered: false), Unit(166, powered: true) });
+            Assert.False(Snapshot(source).AvailableUpgrades.Single(item => Is(item, TechTreeItemKind.Upgrade, 5)).IsBlocked);
         }
 
         [Theory]
@@ -78,15 +69,13 @@ namespace Malco.ContractTests
         [InlineData(true, false)]
         public void ForgeRequiresOneProducerThatIsBothPoweredAndFree(bool idlePowered, bool blocked)
         {
-            var runtime = new BwrApiSemanticRuntimeMapper().Map(Header(), Source(Race.Protoss,
+            var source = Source(Race.Protoss,
                 new[]
                 {
-                    Unit(166, "busy-powered-forge", powered: true, upgrading: true),
-                    Unit(166, "idle-forge", powered: idlePowered, upgrading: false)
-                }, upgrades: new[] { new BwrApiSemanticUpgradeV1(0, 13, 0, 3, true, 24) }));
-            Assert.True(runtime.Units[0].IsUpgrading);
-            Assert.False(runtime.Units[1].IsUpgrading);
-            Assert.Equal(blocked, Snapshot(runtime).AvailableUpgrades.Single(item => item.StateKey == "upgrade:5").IsBlocked);
+                    Unit(166, powered: true, upgrading: true),
+                    Unit(166, powered: idlePowered, upgrading: false)
+                }, upgrades: new[] { Upgrade(0, 13, 0, 3, true, 24) });
+            Assert.Equal(blocked, Snapshot(source).AvailableUpgrades.Single(item => Is(item, TechTreeItemKind.Upgrade, 5)).IsBlocked);
         }
 
         [Theory]
@@ -94,17 +83,15 @@ namespace Malco.ContractTests
         [InlineData(true, false)]
         public void MachineShopRequiresOneProducerThatIsBothAttachedAndFree(bool idleAttached, bool blocked)
         {
-            var runtime = new BwrApiSemanticRuntimeMapper().Map(Header(), Source(Race.Terran,
+            var source = Source(Race.Terran,
                 new[]
                 {
-                    Unit(113, "busy-factory", addon: "busy-shop"),
-                    Unit(120, "busy-shop", researching: true),
-                    Unit(113, "idle-factory", addon: idleAttached ? "idle-shop" : null),
-                    Unit(120, "idle-shop", researching: false)
-                }, techs: new[] { new BwrApiSemanticTechV1(0, 3, false, true, true, 24) }));
-            Assert.True(runtime.Units[1].IsResearching);
-            Assert.False(runtime.Units[3].IsResearching);
-            Assert.Equal(blocked, Snapshot(runtime).AvailableUpgrades.Single(item => item.StateKey == "upgrade:17").IsBlocked);
+                    Unit(113, 1, addon: 2),
+                    Unit(120, 2, researching: true),
+                    Unit(113, 3, addon: idleAttached ? 4UL : 0UL),
+                    Unit(120, 4, researching: false)
+                }, techs: new[] { Tech(0, 3, false, true, true, 24) });
+            Assert.Equal(blocked, Snapshot(source).AvailableUpgrades.Single(item => Is(item, TechTreeItemKind.Upgrade, 17)).IsBlocked);
         }
 
         [Theory]
@@ -112,11 +99,9 @@ namespace Malco.ContractTests
         [InlineData(76)]
         public void ResearchAndUpgradeOrdersBlockProducerWhenOptionalActivityFactsAreUnknown(int order)
         {
-            var runtime = new BwrApiSemanticRuntimeMapper().Map(Header(), Source(Race.Terran,
-                new[] { Unit(112, "busy-academy", researching: null, upgrading: null, order: order) }));
-            Assert.Null(runtime.Units[0].IsResearching);
-            Assert.Null(runtime.Units[0].IsUpgrading);
-            Assert.True(Snapshot(runtime).AvailableUpgrades.Single(item => item.StateKey == "upgrade:16").IsBlocked);
+            var source = Source(Race.Terran,
+                new[] { Unit(112, researching: null, upgrading: null, order: order) });
+            Assert.True(Snapshot(source).AvailableUpgrades.Single(item => Is(item, TechTreeItemKind.Upgrade, 16)).IsBlocked);
         }
 
         [Theory]
@@ -124,85 +109,103 @@ namespace Malco.ContractTests
         [InlineData(false, null)]
         public void UnconfirmedProducerActivityCannotBePresentedAsFree(bool? researching, bool? upgrading)
         {
-            var runtime = new BwrApiSemanticRuntimeMapper().Map(Header(), Source(Race.Terran,
-                new[] { Unit(112, "academy", researching: researching, upgrading: upgrading, order: 3) }));
-            Assert.Equal(researching, runtime.Units[0].IsResearching);
-            Assert.Equal(upgrading, runtime.Units[0].IsUpgrading);
-            Assert.True(Snapshot(runtime).AvailableUpgrades.Single(item => item.StateKey == "upgrade:16").IsBlocked);
+            var source = Source(Race.Terran,
+                new[] { Unit(112, researching: researching, upgrading: upgrading, order: 3) });
+            Assert.True(Snapshot(source).AvailableUpgrades.Single(item => Is(item, TechTreeItemKind.Upgrade, 16)).IsBlocked);
         }
 
         [Theory]
-        [InlineData(1, true)]
-        [InlineData(2, false)]
-        public void LegacyCountFallbackStillDistinguishesAllBusyFromOneFreeProducer(int completed, bool blocked)
+        [InlineData(142, true)]
+        [InlineData(139, false)]
+        public void LairNeedsASpawningPool(int secondBuilding, bool offered)
         {
-            var states = UpgradeAvailabilityPolicy.BuildPrerequisiteAvailableUpgradeStates(Race.Protoss,
-                new[] { new UnitCount { UnitId = 166, CompletedCount = completed, Count = completed, IsBuilding = true } },
-                new[] { new UpgradeState { StateKey = "upgrade:13", IsInProgress = true, SecondsRemainingPrecise = 1 } });
-            Assert.Equal(blocked, states.Single(item => item.StateKey == "upgrade:5").IsBlocked);
+            var source = Source(Race.Zerg,
+                new[] { Unit(131), Unit(secondBuilding) });
+            Assert.Equal(offered, Snapshot(source).AvailableUpgrades.Any(item => Is(item, TechTreeItemKind.Unit, 132)));
+        }
+
+        [Theory]
+        [InlineData(138, true)]
+        [InlineData(136, false)]
+        public void HiveNeedsAQueensNest(int secondBuilding, bool offered)
+        {
+            var source = Source(Race.Zerg,
+                new[] { Unit(132), Unit(secondBuilding) });
+            Assert.Equal(offered, Snapshot(source).AvailableUpgrades.Any(item => Is(item, TechTreeItemKind.Unit, 133)));
         }
 
         [Fact]
-        public void HostLossRetainsObservationButChangesReadyStatusAndRecovers()
+        public void TitanReactorIsResearchedAtTheScienceFacilityItself()
         {
-            var coordinator = new ProviderPublicationCoordinator(new EmbeddedObserverMetrics());
-            var source = Source(Race.Terran, new[] { Unit(112, "academy") });
-            coordinator.PublishSemanticObservation(Header(), source);
-            var ready = coordinator.GetProviderChannelState().Semantic;
-            Assert.Equal(ProviderStatus.Ready, ready.Status);
-            coordinator.PublishSemanticFailure("Embedded observer is waiting for a semantic frame", ProviderStatus.NotReady);
-            var unavailable = coordinator.GetProviderChannelState().Semantic;
-            Assert.Equal(ProviderStatus.NotReady, unavailable.Status);
-            Assert.Same(ready.Snapshot, unavailable.Snapshot);
-            Assert.Equal(ready.Sequence, unavailable.Sequence);
-            coordinator.PublishSemanticObservation(Header(), source);
-            Assert.Equal(ProviderStatus.Ready, coordinator.GetProviderChannelState().Semantic.Status);
+            var source = Source(Race.Terran,
+                new[] { Unit(116) });
+            Assert.False(Snapshot(source).AvailableUpgrades.Single(item => Is(item, TechTreeItemKind.Upgrade, 19)).IsBlocked);
         }
 
-        private static GameSnapshot Snapshot(BwrApiRuntimeSnapshot runtime) =>
-            new GameSnapshotMapper().BuildSemanticSnapshot(runtime, string.Empty);
+        [Theory]
+        [InlineData(164, true)]
+        [InlineData(165, false)]
+        public void PlasmaShieldsLevelTwoNeedsACyberneticsCore(int secondBuilding, bool offered)
+        {
+            var source = Source(Race.Protoss,
+                new[] { Unit(166, powered: true), Unit(secondBuilding, powered: true) },
+                upgrades: new[] { Upgrade(0, 15, 1, 3, false, 0) });
+            Assert.Equal(offered, Snapshot(source).AvailableUpgrades.Any(item => Is(item, TechTreeItemKind.Upgrade, 15)));
+        }
 
-        private static BwrApiFrameHeader Header() =>
-            new BwrApiFrameHeader(1, BwrApiDataState.Complete, BwrApiErrorKind.None, "availability-test", 1, 1, 10);
+        [Fact]
+        public void CompletedLevelAndRunningNextLevelAreBothShown()
+        {
+            var source = Source(Race.Terran,
+                new[] { Unit(122) },
+                upgrades: new[] { Upgrade(0, 0, 1, 3, true, 2400) });
+            var upgrades = Snapshot(source).Upgrades.Where(item => Is(item, TechTreeItemKind.Upgrade, 0)).ToArray();
+            Assert.Contains(upgrades, item => item.IsComplete && item.Level == 1);
+            Assert.Contains(upgrades, item => item.IsInProgress && item.Level == 2);
+        }
 
-        private static BwrApiSemanticSnapshotV1 Source(
+        private static GameSnapshot Snapshot(FrameSnapshot source) => FrameFixtures.Snapshot(source);
+
+        private static bool Is(UpgradeState state, TechTreeItemKind kind, int id) => state.Kind == kind && state.Id == id;
+
+        private static FrameSnapshot Source(
             Race race,
-            BwrApiSemanticUnitV1[] units,
-            BwrApiSemanticUpgradeV1[] upgrades = null,
-            BwrApiSemanticTechV1[] techs = null)
+            FrameUnit[] units,
+            FrameUpgrade[] upgrades = null,
+            FrameTech[] techs = null,
+            bool? unitsAvailable = true)
         {
             byte raceId = race == Race.Terran ? (byte)1 : race == Race.Protoss ? (byte)2 : (byte)0;
-            return (BwrApiSemanticSnapshotV1)typeof(BwrApiSemanticSnapshotV1)
-                .GetConstructors(BindingFlags.NonPublic | BindingFlags.Instance).Single()
-                .Invoke(new object[] { "test", "availability-test", 1UL, 10U,
-                    BwrApiSemanticSnapshotStatus.Complete,
-                    new BwrApiSemanticSessionV1(true, null, null, false), (byte?)0, null,
-                    new[] { new BwrApiSemanticPlayerV1(0, raceId, null, null, null, null, null, null) },
-                    Array.Empty<BwrApiSemanticUnitCountV1>(), units,
-                    Array.Empty<BwrApiSemanticQueuedOrderV1>(),
-                    upgrades ?? Array.Empty<BwrApiSemanticUpgradeV1>(),
-                    techs ?? Array.Empty<BwrApiSemanticTechV1>(), true, string.Empty,
-                    null, null, null });
+            return FrameFixtures.Frame(
+                unitsAvailable == true ? units : null,
+                raceId,
+                upgrades,
+                techs);
         }
 
-        private static BwrApiSemanticUnitV1 Unit(
-            int id, string tag, bool? powered = null, string addon = null,
-            bool? researching = false, bool? upgrading = false, int order = 3)
-        {
-            // The pinned SDK constructor includes nullable public facts.
-            // Default unrelated fields without introducing a native/runtime fixture.
-            var constructor = typeof(BwrApiSemanticUnitV1).GetConstructors().OrderByDescending(item => item.GetParameters().Length).First();
-            var values = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase)
+        private static FrameTech Tech(
+            int player, int type, bool? researched, bool? available, bool? inProgress, uint remaining) =>
+            new FrameTech
             {
-                ["unitTag"] = tag, ["unitTypeId"] = (ushort)id,
-                ["isCompleted"] = true, ["isPowered"] = powered,
-                ["addonUnitTag"] = addon,
-                ["isResearching"] = researching, ["isUpgrading"] = upgrading,
-                ["orderId"] = (byte)order
+                Player = player, TechType = type, Researched = researched, Available = available,
+                InProgress = inProgress, RemainingFrames = remaining
             };
-            return (BwrApiSemanticUnitV1)constructor.Invoke(constructor.GetParameters().Select(parameter =>
-                values.TryGetValue(parameter.Name, out var value) ? value :
-                parameter.ParameterType.IsValueType ? Activator.CreateInstance(parameter.ParameterType) : null).ToArray());
-        }
+
+        private static FrameUpgrade Upgrade(
+            int player, int type, byte level, byte? maxLevel, bool inProgress, uint remaining) =>
+            new FrameUpgrade
+            {
+                Player = player, UpgradeType = type, Level = level, MaxLevel = maxLevel,
+                InProgress = inProgress, RemainingFrames = remaining
+            };
+
+        private static FrameUnit Unit(
+            int type, ulong id = 0, bool? powered = null, ulong addon = 0,
+            bool? researching = false, bool? upgrading = false, int order = 3) =>
+            new FrameUnit
+            {
+                Id = id, UnitType = type, Completed = true, Powered = powered, Addon = addon,
+                Researching = researching, Upgrading = upgrading, Order = order
+            };
     }
 }

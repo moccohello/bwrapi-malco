@@ -1,39 +1,47 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
-    <UseWPF>true</UseWPF>
     <RootNamespace>Malco</RootNamespace>
     <AssemblyName>Malco</AssemblyName>
-    <Version>1.0.11</Version>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Platforms>x64</Platforms>
-    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <PlatformTarget>x64</PlatformTarget>
     <Prefer32Bit>false</Prefer32Bit>
-    <SelfContained>false</SelfContained>
-    <RuntimeFrameworkVersion>10.0.10</RuntimeFrameworkVersion>
-    <RollForward>LatestPatch</RollForward>
+    <PublishAot>true</PublishAot>
+    <RuntimeFrameworkVersion>10.0.15</RuntimeFrameworkVersion>
     <Deterministic>true</Deterministic>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
-    <RestoreSources>$(LocalAppData)\BWRAPI\packages;https://api.nuget.org/v3/index.json</RestoreSources>
-    <!-- English uses the invariant resources; only Korean needs satellite assemblies. -->
-    <SatelliteResourceLanguages>ko</SatelliteResourceLanguages>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>disable</Nullable>
-    <OutputPath>bin\$(Configuration)\</OutputPath>
-    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <DefaultItemExcludes>$(DefaultItemExcludes);bin\**;obj\**</DefaultItemExcludes>
     <ApplicationIcon>assets\overlay-mutalisk.ico</ApplicationIcon>
-    <!-- The embedded SDK package comes from the local BWRAPI package feed and
-         stages its exact product-local runtime. -->
-    <BwrApiClientVersion>5.0.0-embedded-preview.78</BwrApiClientVersion>
+    <!-- The BwrApi.Client package (bwrapi C ABI 1.0) carries the native bwrapi.dll and bwrapi-inject.exe of both pointer widths. -->
+    <BwrApiClientVersion>1.0.0</BwrApiClientVersion>
   </PropertyGroup>
 
   <ItemGroup>
     <None Include="assets\**\*" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="..\Malco.Telemetry\telemetry-policy.json" Link="telemetry-policy.json" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="BwrApi.Client" Version="$(BwrApiClientVersion)" />
+    <!-- The x64 files come beside the program through the RID; x86 games are attached with the x86 files BwrLibrary looks up in runtimes\win-x86\native. -->
+    <None Include="$(NuGetPackageRoot)\bwrapi.client\$(BwrApiClientVersion)\runtimes\win-x86\native\*"
+          Link="runtimes\win-x86\native\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <EmbeddedResource Include="Panel/tab.js" LogicalName="Malco.Panel.tab.js" />
+    <EmbeddedResource Include="Panel/pictures/*.jpg" LogicalName="Malco.Panel.pictures.%(Filename)" />
+  </ItemGroup>
+
+  <!-- Notices that ship beside Malco.exe: Malco, the BwrApi.Client package with its native files, and the .NET runtime that NativeAOT links in. -->
+  <ItemGroup>
+    <None Include="..\..\LICENSE" Link="LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(NuGetPackageRoot)\bwrapi.client\$(BwrApiClientVersion)\LICENSE"
+          Link="licenses\BwrApi.Client.LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(NuGetPackageRoot)\bwrapi.client\$(BwrApiClientVersion)\THIRD_PARTY_NOTICES.md"
+          Link="licenses\BwrApi.Client.THIRD_PARTY_NOTICES.md" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(NuGetPackageRoot)\microsoft.netcore.app.runtime.nativeaot.win-x64\$(RuntimeFrameworkVersion)\LICENSE.TXT"
+          Link="licenses\dotnet.LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(NuGetPackageRoot)\microsoft.netcore.app.runtime.nativeaot.win-x64\$(RuntimeFrameworkVersion)\THIRD-PARTY-NOTICES.TXT"
+          Link="licenses\dotnet.THIRD-PARTY-NOTICES.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

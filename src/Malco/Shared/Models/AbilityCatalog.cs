@@ -7,19 +7,20 @@ namespace Malco.Models
 {
     internal sealed class UnitAbilityDefinition
     {
-        public UnitAbilityDefinition(int techId, string name, int energyCost, bool requiresResearch = true)
+        public UnitAbilityDefinition(int techId, string name, bool usesEnergy, bool requiresResearch = true)
         {
             TechId = techId;
             Name = name ?? string.Empty;
-            EnergyCost = energyCost;
+            UsesEnergy = usesEnergy;
             RequiresResearch = requiresResearch;
+            Mode = "tech:" + techId.ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
 
         public int TechId { get; }
         public string Name { get; }
-        public int EnergyCost { get; }
+        public bool UsesEnergy { get; }
         public bool RequiresResearch { get; }
-        public string Mode => "tech:" + TechId;
+        public string Mode { get; }
     }
 
     internal sealed class SpellcasterDefinition
@@ -28,16 +29,13 @@ namespace Malco.Models
         {
             Race = race;
             UnitId = unitId;
-            var type = BwapiBroodWarTables.GetUnitTypeInfo(unitId);
-            Name = type.Name;
-            IconKey = type.IconKey;
+            Name = BwapiBroodWarTables.GetUnitName(unitId);
             Abilities = Array.AsReadOnly(abilities ?? Array.Empty<UnitAbilityDefinition>());
         }
 
         public Race Race { get; }
         public int UnitId { get; }
         public string Name { get; }
-        public string IconKey { get; }
         public IReadOnlyList<UnitAbilityDefinition> Abilities { get; }
     }
 
@@ -45,54 +43,59 @@ namespace Malco.Models
     {
         public const int TerranNuclearMissileUnitId = 14;
 
-        private static readonly IReadOnlyList<SpellcasterDefinition> Definitions = Array.AsReadOnly(new[]
+        private static readonly SpellcasterDefinition[] Definitions = new[]
         {
             new SpellcasterDefinition(Race.Terran, 1,
-                new UnitAbilityDefinition(1, "Lockdown", 100),
-                new UnitAbilityDefinition(10, "Personnel Cloaking", 25),
-                new UnitAbilityDefinition(45, "Nuclear Strike", 0, false)),
+                new UnitAbilityDefinition(1, "Lockdown", true),
+                new UnitAbilityDefinition(10, "Personnel Cloaking", true),
+                new UnitAbilityDefinition(45, "Nuclear Strike", false, false)),
             new SpellcasterDefinition(Race.Terran, 2,
-                new UnitAbilityDefinition(13, "Spider Mines", 0)),
-            new SpellcasterDefinition(Race.Terran, 5,
-                new UnitAbilityDefinition(30, "Tank Siege Mode", 0)),
+                new UnitAbilityDefinition(3, "Spider Mines", false)),
             new SpellcasterDefinition(Race.Terran, 8,
-                new UnitAbilityDefinition(9, "Cloaking Field", 25)),
+                new UnitAbilityDefinition(9, "Cloaking Field", true)),
             new SpellcasterDefinition(Race.Terran, 9,
-                new UnitAbilityDefinition(6, "Defensive Matrix", 100, false),
-                new UnitAbilityDefinition(2, "EMP Shockwave", 100),
-                new UnitAbilityDefinition(7, "Irradiate", 75)),
+                new UnitAbilityDefinition(6, "Defensive Matrix", true, false),
+                new UnitAbilityDefinition(2, "EMP Shockwave", true),
+                new UnitAbilityDefinition(7, "Irradiate", true)),
             new SpellcasterDefinition(Race.Terran, 12,
-                new UnitAbilityDefinition(8, "Yamato Gun", 150)),
+                new UnitAbilityDefinition(8, "Yamato Gun", true)),
             new SpellcasterDefinition(Race.Terran, 34,
-                new UnitAbilityDefinition(24, "Restoration", 50),
-                new UnitAbilityDefinition(30, "Optical Flare", 75)),
+                new UnitAbilityDefinition(24, "Restoration", true),
+                new UnitAbilityDefinition(30, "Optical Flare", true)),
             new SpellcasterDefinition(Race.Terran, 107,
-                new UnitAbilityDefinition(4, "Scanner Sweep", 50, false)),
+                new UnitAbilityDefinition(4, "Scanner Sweep", true, false)),
             new SpellcasterDefinition(Race.Zerg, 45,
-                new UnitAbilityDefinition(13, "Spawn Broodlings", 150),
-                new UnitAbilityDefinition(17, "Ensnare", 75),
-                new UnitAbilityDefinition(18, "Parasite", 75, false)),
+                new UnitAbilityDefinition(13, "Spawn Broodlings", true),
+                new UnitAbilityDefinition(17, "Ensnare", true),
+                new UnitAbilityDefinition(18, "Parasite", true, false)),
             new SpellcasterDefinition(Race.Zerg, 46,
-                new UnitAbilityDefinition(14, "Dark Swarm", 100, false),
-                new UnitAbilityDefinition(15, "Plague", 150)),
+                new UnitAbilityDefinition(14, "Dark Swarm", true, false),
+                new UnitAbilityDefinition(15, "Plague", true)),
             new SpellcasterDefinition(Race.Protoss, 60,
-                new UnitAbilityDefinition(25, "Disruption Web", 125)),
+                new UnitAbilityDefinition(25, "Disruption Web", true)),
             new SpellcasterDefinition(Race.Protoss, 63,
-                new UnitAbilityDefinition(29, "Feedback", 50, false),
-                new UnitAbilityDefinition(27, "Mind Control", 150),
-                new UnitAbilityDefinition(31, "Maelstrom", 100)),
+                new UnitAbilityDefinition(29, "Feedback", true, false),
+                new UnitAbilityDefinition(27, "Mind Control", true),
+                new UnitAbilityDefinition(31, "Maelstrom", true)),
             new SpellcasterDefinition(Race.Protoss, 67,
-                new UnitAbilityDefinition(19, "Psionic Storm", 75),
-                new UnitAbilityDefinition(20, "Hallucination", 100)),
+                new UnitAbilityDefinition(19, "Psionic Storm", true),
+                new UnitAbilityDefinition(20, "Hallucination", true)),
             new SpellcasterDefinition(Race.Protoss, 71,
-                new UnitAbilityDefinition(21, "Recall", 150),
-                new UnitAbilityDefinition(22, "Stasis Field", 100))
-        });
+                new UnitAbilityDefinition(21, "Recall", true),
+                new UnitAbilityDefinition(22, "Stasis Field", true))
+        };
 
         public static IEnumerable<SpellcasterDefinition> ForRace(Race race) =>
             Definitions.Where(item => item.Race == race);
 
-        public static SpellcasterDefinition Find(int unitId) =>
-            Definitions.FirstOrDefault(item => item.UnitId == unitId);
+        public static SpellcasterDefinition Find(int unitId)
+        {
+            for (var index = 0; index < Definitions.Length; index++)
+            {
+                if (Definitions[index].UnitId == unitId) return Definitions[index];
+            }
+
+            return null;
+        }
     }
 }

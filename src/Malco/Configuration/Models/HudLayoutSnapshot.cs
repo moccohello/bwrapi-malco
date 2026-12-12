@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
-using System.Linq;
 
 namespace Malco.Configuration.Models
 {
@@ -9,16 +8,16 @@ namespace Malco.Configuration.Models
     {
         public WidgetLayoutSnapshot(WidgetLayout source)
         {
-            Enabled = source != null && source.Enabled;
-            X = source != null ? source.X : 0d;
-            Y = source != null ? source.Y : 0d;
-            Width = source != null ? source.Width : 0d;
-            Height = source != null ? source.Height : 0d;
-            HasRelativeBounds = source != null && source.HasRelativeBounds;
-            XRatio = source != null ? source.XRatio : 0d;
-            YRatio = source != null ? source.YRatio : 0d;
-            WidthRatio = source != null ? source.WidthRatio : 0d;
-            HeightRatio = source != null ? source.HeightRatio : 0d;
+            Enabled = source.Enabled;
+            X = source.X;
+            Y = source.Y;
+            Width = source.Width;
+            Height = source.Height;
+            HasRelativeBounds = source.HasRelativeBounds;
+            XRatio = source.XRatio;
+            YRatio = source.YRatio;
+            WidthRatio = source.WidthRatio;
+            HeightRatio = source.HeightRatio;
         }
 
         public bool Enabled { get; }
@@ -54,9 +53,9 @@ namespace Malco.Configuration.Models
     {
         public HudItemSettingSnapshot(HudItemSetting source)
         {
-            Show = source == null || source.Show;
-            AvailableAlert = source == null || source.AvailableAlert;
-            CompletionAlert = source == null || source.CompletionAlert;
+            Show = source.Show;
+            AvailableAlert = source.AvailableAlert;
+            CompletionAlert = source.CompletionAlert;
         }
 
         public bool Show { get; }
@@ -84,47 +83,62 @@ namespace Malco.Configuration.Models
 
         private HudLayoutSnapshot(HudLayoutConfig source)
         {
-            source = source ?? HudLayoutConfig.CreateDefault();
             SchemaVersion = source.SchemaVersion;
             Language = MalcoPreferenceValues.NormalizeLanguage(source.Language);
-            CompletionDisplayMode = MalcoPreferenceValues.NormalizeCompletionMode(source.CompletionDisplayMode);
             CompletionCountdownSeconds = MalcoPreferenceValues.NormalizeCompletionCountdownSeconds(source.CompletionCountdownSeconds);
             UnitIconSize = source.GetIconSize(HudWidgetRegistry.Units);
             BuildingIconSize = source.GetIconSize(HudWidgetRegistry.Buildings);
             CompletedUpgradeIconSize = source.GetIconSize(HudWidgetRegistry.Upgrades);
             AvailableUpgradeIconSize = source.GetIconSize(HudWidgetRegistry.AvailableUpgrades);
-            ResourceWorkerIconSize = source.GetIconSize("resource-workers");
+            ResourceWorkerIconSize = source.GetIconSize(HudWidgetRegistry.ResourceWorkers);
+            MorphIconSize = source.GetIconSize(MalcoPreferenceValues.MorphIconsKey);
+            BurrowedIconSize = source.GetIconSize(MalcoPreferenceValues.BurrowedIconsKey);
+            CargoIconSize = source.GetIconSize(MalcoPreferenceValues.CargoIconsKey);
+            SpellTimerIconSize = source.GetIconSize(MalcoPreferenceValues.SpellTimerIconsKey);
             WorkerCountStyle = MalcoPreferenceValues.NormalizeWorkerCountStyle(source.WorkerCountStyle);
             ShowTransportCargo = source.ShowTransportCargo;
             ShowLarvaCountdown = source.ShowLarvaCountdown;
             ShowMorphTargetIcons = source.ShowMorphTargetIcons;
             ShowSpellTimers = source.ShowSpellTimers;
             ShowBurrowedUnits = source.ShowBurrowedUnits;
+            ShowUnexploredTerrain = source.ShowUnexploredTerrain;
+            ShowAbilityReadiness = source.ShowAbilityReadiness;
+            StartStarCraft = source.StartStarCraft;
             _widgets = CopyWidgets(source.Widgets);
             _itemSettings = CopyItems(source.ItemSettings);
             _abilityDisplayModes = CopyStrings(source.AbilityDisplayModes);
-            _hiddenSpellTimers = (source.HiddenSpellTimers ?? new List<string>()).ToArray();
-            _hiddenBurrowedUnitIds = (source.HiddenBurrowedUnitIds ?? new List<int>()).ToArray();
+            AbilityDisplayPlace = MalcoPreferenceValues.NormalizeAbilityPlace(source.AbilityDisplayPlace);
+            TargetHighlightPlace = MalcoPreferenceValues.NormalizeAbilityPlace(source.TargetHighlightPlace);
+            _hiddenSpellTimers = source.HiddenSpellTimers.ToArray();
+            _hiddenBurrowedUnitIds = source.HiddenBurrowedUnitIds.ToArray();
         }
 
         public int SchemaVersion { get; }
         public string Language { get; }
-        public string CompletionDisplayMode { get; }
         public int CompletionCountdownSeconds { get; }
         public string UnitIconSize { get; }
         public string BuildingIconSize { get; }
         public string CompletedUpgradeIconSize { get; }
         public string AvailableUpgradeIconSize { get; }
         public string ResourceWorkerIconSize { get; }
+        public string MorphIconSize { get; }
+        public string BurrowedIconSize { get; }
+        public string CargoIconSize { get; }
+        public string SpellTimerIconSize { get; }
         public string WorkerCountStyle { get; }
         public bool ShowTransportCargo { get; }
         public bool ShowLarvaCountdown { get; }
         public bool ShowMorphTargetIcons { get; }
         public bool ShowSpellTimers { get; }
         public bool ShowBurrowedUnits { get; }
+        public bool ShowUnexploredTerrain { get; }
+        public bool ShowAbilityReadiness { get; }
+        public bool StartStarCraft { get; }
         public IReadOnlyDictionary<string, WidgetLayoutSnapshot> Widgets { get { return _widgets; } }
         public IReadOnlyDictionary<string, HudItemSettingSnapshot> ItemSettings { get { return _itemSettings; } }
         public IReadOnlyDictionary<string, string> AbilityDisplayModes { get { return _abilityDisplayModes; } }
+        public string AbilityDisplayPlace { get; }
+        public string TargetHighlightPlace { get; }
         public IReadOnlyList<string> HiddenSpellTimers { get { return _hiddenSpellTimers; } }
         public IReadOnlyList<int> HiddenBurrowedUnitIds { get { return _hiddenBurrowedUnitIds; } }
 
@@ -139,19 +153,27 @@ namespace Malco.Configuration.Models
             {
                 SchemaVersion = SchemaVersion,
                 Language = Language,
-                CompletionDisplayMode = CompletionDisplayMode,
                 CompletionCountdownSeconds = CompletionCountdownSeconds,
                 UnitIconSize = UnitIconSize,
                 BuildingIconSize = BuildingIconSize,
                 CompletedUpgradeIconSize = CompletedUpgradeIconSize,
                 AvailableUpgradeIconSize = AvailableUpgradeIconSize,
                 ResourceWorkerIconSize = ResourceWorkerIconSize,
+                MorphIconSize = MorphIconSize,
+                BurrowedIconSize = BurrowedIconSize,
+                CargoIconSize = CargoIconSize,
+                SpellTimerIconSize = SpellTimerIconSize,
                 WorkerCountStyle = WorkerCountStyle,
                 ShowTransportCargo = ShowTransportCargo,
                 ShowLarvaCountdown = ShowLarvaCountdown,
                 ShowMorphTargetIcons = ShowMorphTargetIcons,
                 ShowSpellTimers = ShowSpellTimers,
                 ShowBurrowedUnits = ShowBurrowedUnits,
+                ShowUnexploredTerrain = ShowUnexploredTerrain,
+                ShowAbilityReadiness = ShowAbilityReadiness,
+                StartStarCraft = StartStarCraft,
+                AbilityDisplayPlace = AbilityDisplayPlace,
+                TargetHighlightPlace = TargetHighlightPlace,
                 HiddenSpellTimers = new List<string>(_hiddenSpellTimers),
                 HiddenBurrowedUnitIds = new List<int>(_hiddenBurrowedUnitIds)
             };
@@ -177,16 +199,7 @@ namespace Malco.Configuration.Models
             IDictionary<string, WidgetLayout> source)
         {
             var copy = new Dictionary<string, WidgetLayoutSnapshot>(StringComparer.OrdinalIgnoreCase);
-            if (source != null)
-            {
-                foreach (var entry in source)
-                {
-                    if (!string.IsNullOrEmpty(entry.Key) && entry.Value != null)
-                    {
-                        copy[entry.Key] = new WidgetLayoutSnapshot(entry.Value);
-                    }
-                }
-            }
+            foreach (var entry in source) copy[entry.Key] = new WidgetLayoutSnapshot(entry.Value);
 
             return new ReadOnlyDictionary<string, WidgetLayoutSnapshot>(copy);
         }
@@ -195,16 +208,7 @@ namespace Malco.Configuration.Models
             IDictionary<string, HudItemSetting> source)
         {
             var copy = new Dictionary<string, HudItemSettingSnapshot>(StringComparer.OrdinalIgnoreCase);
-            if (source != null)
-            {
-                foreach (var entry in source)
-                {
-                    if (!string.IsNullOrEmpty(entry.Key) && entry.Value != null)
-                    {
-                        copy[entry.Key] = new HudItemSettingSnapshot(entry.Value);
-                    }
-                }
-            }
+            foreach (var entry in source) copy[entry.Key] = new HudItemSettingSnapshot(entry.Value);
 
             return new ReadOnlyDictionary<string, HudItemSettingSnapshot>(copy);
         }
@@ -212,20 +216,16 @@ namespace Malco.Configuration.Models
         private static ReadOnlyDictionary<string, string> CopyStrings(IDictionary<string, string> source)
         {
             var copy = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            if (source != null)
+            foreach (var entry in source)
             {
-                foreach (var entry in source)
+                if (entry.Key.StartsWith("unit:", StringComparison.OrdinalIgnoreCase) &&
+                    int.TryParse(entry.Key.AsSpan(5), out var unitId) &&
+                    Malco.Models.AbilityCatalog.Find(unitId) != null)
                 {
-                    if (!string.IsNullOrEmpty(entry.Key))
-                    {
-                        int unitId;
-                        copy[entry.Key] = entry.Key.StartsWith("unit:", StringComparison.OrdinalIgnoreCase) &&
-                                          int.TryParse(entry.Key.Substring(5), out unitId)
-                            ? MalcoPreferenceValues.NormalizeAbilityDisplayModeForUnit(unitId, entry.Value)
-                            : MalcoPreferenceValues.AbilityHidden;
-                    }
+                    copy[entry.Key] = MalcoPreferenceValues.NormalizeAbilityDisplayModeForUnit(unitId, entry.Value);
                 }
             }
+
             return new ReadOnlyDictionary<string, string>(copy);
         }
     }

@@ -3,13 +3,12 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
-using BwrApi.Client;
 using Malco;
 using Malco.Configuration;
 using Malco.Configuration.Models;
 using Malco.Data;
 using Malco.Models;
-using Malco.Presentation.Spatial;
+using Malco.Scene.Displays;
 using Malco.Settings.Contracts;
 using Malco.Settings.Controller;
 using Xunit;
@@ -18,14 +17,6 @@ namespace Malco.ContractTests
 {
     public sealed class MorphTargetContractTests
     {
-        [Fact]
-        public void PinnedSdkProvidesNullableBuildTypeId()
-        {
-            Assert.Equal(
-                typeof(ushort?),
-                typeof(BwrApiSemanticUnitV1).GetProperty("BuildTypeId").PropertyType);
-        }
-
         [Theory]
         [InlineData(36, 37)]
         [InlineData(36, 38)]
@@ -38,23 +29,11 @@ namespace Malco.ContractTests
         [InlineData(36, 47)]
         [InlineData(59, 44)]
         [InlineData(59, 62)]
-        public void MapsSupportedSdkBuildTypesThroughFrozenStateAndSemanticKey(int sourceTypeId, int targetTypeId)
+        public void MapsSupportedSdkBuildTypes(int sourceTypeId, int targetTypeId)
         {
             var mapped = MapAndProject(sourceTypeId, (ushort?)targetTypeId);
-            Assert.Equal((int?)targetTypeId, mapped.Runtime.MorphTargetUnitId);
-            Assert.Equal((int?)targetTypeId, mapped.State.MorphTargetUnitId);
-            Assert.Equal("morph=" + targetTypeId, SpatialPresenter.BuildMorphTargetToken(mapped.State, Preferences()));
-
-            var frozen = FrozenSemanticSnapshot.Freeze(SnapshotWith(mapped.State));
-            Assert.Equal((int?)targetTypeId, frozen.UnitSpatialStates.Single().MorphTargetUnitId);
-
-            mapped.State.MorphTargetUnitId = 0;
-            Assert.Equal((int?)targetTypeId, frozen.UnitSpatialStates.Single().MorphTargetUnitId);
-
-            var nextTarget = MapAndProject(sourceTypeId, (ushort?)(targetTypeId + 1));
-            Assert.NotEqual(
-                GameSnapshotSemanticKey.Build(SnapshotWith(frozen.UnitSpatialStates.Single())),
-                GameSnapshotSemanticKey.Build(SnapshotWith(nextTarget.State)));
+            Assert.Equal((int?)targetTypeId, mapped.MorphTargetUnitId);
+            Assert.True(UnitOverlayRules.HasMorphTarget(mapped, Preferences()));
         }
 
         [Theory]
@@ -63,31 +42,23 @@ namespace Malco.ContractTests
         [InlineData(59, 0)]
         [InlineData(59, 42)]
         [InlineData(59, 228)]
-        public void PreservesRawUnknownOrInvalidBuildTypeButSuppressesItsHudToken(int sourceTypeId, int rawTargetId)
+        public void PreservesRawUnknownOrInvalidBuildTypeButShowsNoMorphTarget(int sourceTypeId, int rawTargetId)
         {
             var mapped = MapAndProject(sourceTypeId, (ushort?)rawTargetId);
 
-            Assert.Equal((int?)rawTargetId, mapped.Runtime.MorphTargetUnitId);
-            Assert.Equal((int?)rawTargetId, mapped.State.MorphTargetUnitId);
-            Assert.Equal(string.Empty, SpatialPresenter.BuildMorphTargetToken(mapped.State, Preferences()));
-
-            var frozen = FrozenSemanticSnapshot.Freeze(SnapshotWith(mapped.State));
-            Assert.Equal((int?)rawTargetId, frozen.UnitSpatialStates.Single().MorphTargetUnitId);
+            Assert.Equal((int?)rawTargetId, mapped.MorphTargetUnitId);
+            Assert.False(UnitOverlayRules.HasMorphTarget(mapped, Preferences()));
         }
 
         [Theory]
         [InlineData(36)]
         [InlineData(59)]
-        public void MissingBuildTypeRemainsUnknownAndSuppressesItsHudToken(int sourceTypeId)
+        public void MissingBuildTypeRemainsUnknownAndShowsNoMorphTarget(int sourceTypeId)
         {
             var mapped = MapAndProject(sourceTypeId, null);
 
-            Assert.Null(mapped.Runtime.MorphTargetUnitId);
-            Assert.Null(mapped.State.MorphTargetUnitId);
-            Assert.Equal(string.Empty, SpatialPresenter.BuildMorphTargetToken(mapped.State, Preferences()));
-
-            var frozen = FrozenSemanticSnapshot.Freeze(SnapshotWith(mapped.State));
-            Assert.Null(frozen.UnitSpatialStates.Single().MorphTargetUnitId);
+            Assert.Null(mapped.MorphTargetUnitId);
+            Assert.False(UnitOverlayRules.HasMorphTarget(mapped, Preferences()));
         }
 
         [Fact]
@@ -98,22 +69,22 @@ namespace Malco.ContractTests
             var controller = new SettingsController(layout);
             var initial = controller.Capture();
 
-            Assert.True(initial.Snapshot.ShowMorphTargetIcons);
-            Assert.True(HudDisplayPreferences.FromLayout(initial.Snapshot.ToMutable()).HasUnitSpatialOverlays);
-
-            var hidden = controller.ApplyEdit(SettingsEdit.SetMorphTargetIconsVisible(false));
-            Assert.True(hidden.Changed);
-            var hiddenSnapshot = controller.Capture().Snapshot;
-            Assert.False(hiddenSnapshot.ShowMorphTargetIcons);
-            var hiddenPreferences = HudDisplayPreferences.FromLayout(hiddenSnapshot.ToMutable());
-            Assert.False(hiddenPreferences.ShowMorphTargetIcons);
-            Assert.False(hiddenPreferences.HasUnitSpatialOverlays);
+            Assert.False(initial.ShowMorphTargetIcons);
+            Assert.False(HudDisplayPreferences.FromLayout(initial).HasUnitSpatialOverlays);
 
             var shown = controller.ApplyEdit(SettingsEdit.SetMorphTargetIconsVisible(true));
-            Assert.True(shown.Changed);
-            var shownSnapshot = controller.Capture().Snapshot;
+            Assert.True(shown);
+            var shownSnapshot = controller.Capture();
             Assert.True(shownSnapshot.ShowMorphTargetIcons);
-            Assert.True(HudDisplayPreferences.FromLayout(shownSnapshot.ToMutable()).HasUnitSpatialOverlays);
+            Assert.True(HudDisplayPreferences.FromLayout(shownSnapshot).HasUnitSpatialOverlays);
+
+            var hidden = controller.ApplyEdit(SettingsEdit.SetMorphTargetIconsVisible(false));
+            Assert.True(hidden);
+            var hiddenSnapshot = controller.Capture();
+            Assert.False(hiddenSnapshot.ShowMorphTargetIcons);
+            var hiddenPreferences = HudDisplayPreferences.FromLayout(hiddenSnapshot);
+            Assert.False(hiddenPreferences.ShowMorphTargetIcons);
+            Assert.False(hiddenPreferences.HasUnitSpatialOverlays);
         }
 
         [Fact]
@@ -179,82 +150,53 @@ namespace Malco.ContractTests
             }
         }
 
-        private static MappedUnit MapAndProject(int sourceTypeId, ushort? buildTypeId)
+        [Fact]
+        public void BrokenSettingsFileIsMovedAsideAndLaterSavesGoThrough()
         {
-            var unit = Unit(sourceTypeId, buildTypeId);
-            var source = (BwrApiSemanticSnapshotV1)typeof(BwrApiSemanticSnapshotV1)
-                .GetConstructors(BindingFlags.NonPublic | BindingFlags.Instance)
-                .Single()
-                .Invoke(new object[]
-                {
-                    "test",
-                    "morph-target",
-                    1UL,
-                    10U,
-                    BwrApiSemanticSnapshotStatus.Complete,
-                    new BwrApiSemanticSessionV1(true, null, null, false),
-                    (byte?)0,
-                    null,
-                    new[] { new BwrApiSemanticPlayerV1(0, 1, null, null, null, null, null, null) },
-                    Array.Empty<BwrApiSemanticUnitCountV1>(),
-                    new[] { unit },
-                    Array.Empty<BwrApiSemanticQueuedOrderV1>(),
-                    Array.Empty<BwrApiSemanticUpgradeV1>(),
-                    Array.Empty<BwrApiSemanticTechV1>(),
-                    true,
-                    string.Empty,
-                    null,
-                    null,
-                    null
-                });
-            var runtime = new BwrApiSemanticRuntimeMapper().Map(
-                new BwrApiFrameHeader(
-                    1,
-                    BwrApiDataState.Complete,
-                    BwrApiErrorKind.None,
-                    "morph-target",
-                    1,
-                    1,
-                    10),
-                source);
-            var runtimeUnit = runtime.Units.Single();
-            var state = new UnitSpatialStateProjector()
-                .Build(runtime.Units, runtime.CompletedUnitCounts)
-                .Single();
-            return new MappedUnit(runtimeUnit, state);
+            var directory = Path.Combine(Path.GetTempPath(), "malco-broken-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            try
+            {
+                var path = Path.Combine(directory, "hud-layout.json");
+                File.WriteAllText(path, "{ not json");
+                var store = new HudLayoutFileStore(path);
+
+                var loaded = store.Load();
+                Assert.Equal(LayoutLoadStatus.ResetToDefaults, loaded.Status);
+                Assert.False(File.Exists(path));
+                Assert.Equal("{ not json", File.ReadAllText(path + ".broken"));
+
+                Assert.Equal(LayoutSaveStatus.Saved, store.Save(HudLayoutSnapshot.FromLayout(loaded.Layout)).Status);
+                Assert.Equal(LayoutLoadStatus.Loaded, new HudLayoutFileStore(path).Load().Status);
+            }
+            finally
+            {
+                Directory.Delete(directory, recursive: true);
+            }
         }
 
-        private static BwrApiSemanticUnitV1 Unit(int unitTypeId, ushort? buildTypeId)
+        private static UnitSpatialState MapAndProject(int sourceTypeId, ushort? buildTypeId) =>
+            FrameFixtures.SpatialStates(FrameFixtures.Frame(new[] { Unit(sourceTypeId, buildTypeId) })).Single();
+
+        private static FrameUnit Unit(int unitTypeId, ushort? buildTypeId)
         {
-            var constructor = typeof(BwrApiSemanticUnitV1)
-                .GetConstructors()
-                .OrderByDescending(item => item.GetParameters().Length)
-                .First();
-            var values = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase)
+            return new FrameUnit
             {
-                ["unitTag"] = "morph-" + unitTypeId,
-                ["ownerId"] = (byte)0,
-                ["unitTypeId"] = (ushort)unitTypeId,
-                ["buildTypeId"] = buildTypeId,
-                ["hitPointsRaw"] = 25600,
-                ["isCompleted"] = false,
-                ["isHallucination"] = false
+                Owner = 0,
+                UnitType = unitTypeId,
+                BuildType = buildTypeId,
+                HitPoints = 25600,
+                Completed = false,
+                Hallucination = false
             };
-            var unit = (BwrApiSemanticUnitV1)constructor.Invoke(constructor.GetParameters()
-                .Select(parameter => values.TryGetValue(parameter.Name, out var value)
-                    ? value
-                    : parameter.ParameterType.IsValueType
-                        ? Activator.CreateInstance(parameter.ParameterType)
-                        : null)
-                .ToArray());
-            return unit with { BuildTypeId = buildTypeId };
         }
 
         private static HudDisplayPreferences Preferences()
         {
             var layout = HudLayoutConfig.CreateDefault();
             DisableOtherSpatialOverlays(layout);
-            return HudDisplayPreferences.FromLayout(layout);
+            layout.ShowMorphTargetIcons = true;
+            return HudDisplayPreferences.FromLayout(HudLayoutSnapshot.FromLayout(layout));
         }
 
         private static void DisableOtherSpatialOverlays(HudLayoutConfig layout)
@@ -263,43 +205,11 @@ namespace Malco.ContractTests
             layout.ShowLarvaCountdown = false;
             layout.ShowSpellTimers = false;
             layout.ShowBurrowedUnits = false;
+            layout.ShowUnexploredTerrain = false;
             foreach (var key in layout.AbilityDisplayModes.Keys.ToArray())
             {
                 layout.SetAbilityDisplayMode(key, MalcoPreferenceValues.AbilityHidden);
             }
-        }
-
-        private static GameSnapshot SnapshotWith(UnitSpatialState state)
-        {
-            return new GameSnapshot(
-                DateTime.UtcNow,
-                true,
-                Race.Zerg,
-                0,
-                0,
-                0,
-                0,
-                0,
-                string.Empty,
-                Array.Empty<UnitCount>(),
-                Array.Empty<UnitCount>(),
-                Array.Empty<GasWorkerGroup>(),
-                Array.Empty<MineralWorkerGroup>(),
-                Array.Empty<UpgradeState>(),
-                Array.Empty<UpgradeState>(),
-                new[] { state });
-        }
-
-        private sealed class MappedUnit
-        {
-            public MappedUnit(BwrApiRuntimeUnit runtime, UnitSpatialState state)
-            {
-                Runtime = runtime;
-                State = state;
-            }
-
-            public BwrApiRuntimeUnit Runtime { get; }
-            public UnitSpatialState State { get; }
         }
     }
 }

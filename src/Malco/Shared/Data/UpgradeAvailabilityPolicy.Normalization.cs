@@ -1,224 +1,172 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
-using System.Linq;
 using Malco.Models;
 
 namespace Malco.Data
 {
     internal static partial class UpgradeAvailabilityPolicy
     {
-        internal static List<UpgradeState> NormalizeUpgradeStatesForRace(
-            Race race,
-            IEnumerable<UpgradeState> states)
+        private static readonly Comparison<UpgradeState> ByCompletionThenName = (left, right) =>
         {
-            return SortUpgradeStates(FilterUpgradeStatesForRace(race, states));
-        }
+            var byCompletion = left.IsComplete.CompareTo(right.IsComplete);
+            return byCompletion != 0 ? byCompletion : CompareNames(left, right);
+        };
 
-        internal static List<UpgradeState> NormalizeAvailableUpgradeStatesForRace(
-            Race race,
-            IEnumerable<UpgradeState> states,
-            IEnumerable<UpgradeState> knownStates)
-        {
-            return MergeAvailableUpgradeStates(race, states, knownStates);
-        }
+        private static readonly Comparison<UpgradeState> ByName = CompareNames;
 
-        private static List<UpgradeState> MergeAvailableUpgradeStates(
+        internal static void AppendNormalizedUpgradeStates(
             Race race,
-            IEnumerable<UpgradeState> states,
-            IEnumerable<UpgradeState> knownStates)
+            IReadOnlyList<UpgradeState> states,
+            UpgradePolicyScratch scratch,
+            List<UpgradeState> output)
         {
-            var byKey = new Dictionary<string, UpgradeState>(StringComparer.OrdinalIgnoreCase);
-            var blocked = BuildBlockedAvailableStateKeys(knownStates);
-            foreach (var state in states ?? new UpgradeState[0])
+            var slots = scratch.Slots;
+            slots.Clear();
+            scratch.GroupIndex.Clear();
+            for (var index = 0; index < states.Count; index++)
             {
-                if (state == null || state.IsComplete || !state.IsAvailable)
+                var state = states[index];
+                if (!IsAllowedForRace(state, race) || IsNonResearchTech(state))
                 {
                     continue;
                 }
 
-                var key = GetUpgradeStateKey(state);
-                if (string.IsNullOrEmpty(key) ||
-                    !IsStateKeyAllowedForRace(key, race) ||
-                    IsNonResearchTechStateKey(key) ||
-                    blocked.Contains(key))
+                var group = (state.Code, state.IsComplete);
+                if (!scratch.GroupIndex.TryGetValue(group, out var slot))
+                {
+                    scratch.GroupIndex[group] = slots.Count;
+                    slots.Add(state);
+                }
+                else if (state.SecondsRemainingPrecise > slots[slot].SecondsRemainingPrecise)
+                {
+                    slots[slot] = state;
+                }
+            }
+
+            StableSort.Sort(slots, ByCompletionThenName);
+            output.AddRange(slots);
+        }
+
+        internal static void AppendNormalizedAvailableUpgradeStates(
+            Race race,
+            IReadOnlyList<UpgradeState> states,
+            IReadOnlyList<UpgradeState> knownStates,
+            UpgradePolicyScratch scratch,
+            List<UpgradeState> output)
+        {
+            BuildBlockedAvailableCodes(knownStates, scratch.Blocked);
+            var slots = scratch.Slots;
+            slots.Clear();
+            scratch.CodeIndex.Clear();
+            for (var index = 0; index < states.Count; index++)
+            {
+                var state = states[index];
+                if (state.IsComplete || !state.IsAvailable)
                 {
                     continue;
                 }
 
-                byKey[key] = state;
-            }
-
-            return byKey.Values.OrderBy(state => state.Name).ToList();
-        }
-
-        private static HashSet<string> BuildBlockedAvailableStateKeys(IEnumerable<UpgradeState> knownStates)
-        {
-            var blocked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var state in knownStates ?? new UpgradeState[0])
-            {
-                if (state == null)
+                var code = state.Code;
+                if (!IsAllowedForRace(state, race) ||
+                    IsNonResearchTech(state) ||
+                    scratch.Blocked.Contains(code))
                 {
                     continue;
                 }
 
-                var key = GetUpgradeStateKey(state);
-                if (!string.IsNullOrEmpty(key) &&
-                    (state.IsInProgress ||
-                     state.SecondsRemainingPrecise > 0d ||
-                     state.SecondsRemaining > 0 ||
-                     (state.IsComplete && IsAtMaxLevel(key, state.Level))))
+                if (scratch.CodeIndex.TryGetValue(code, out var slot))
                 {
-                    blocked.Add(key);
+                    slots[slot] = state;
+                }
+                else
+                {
+                    scratch.CodeIndex[code] = slots.Count;
+                    slots.Add(state);
                 }
             }
-            return blocked;
+
+            StableSort.Sort(slots, ByName);
+            output.AddRange(slots);
         }
 
-        private static bool IsAtMaxLevel(string key, int level)
+        internal static void DistinctUpgradeStates(List<UpgradeState> states, UpgradePolicyScratch scratch)
         {
-            if (string.IsNullOrEmpty(key))
+            scratch.Seen.Clear();
+            var kept = 0;
+            for (var index = 0; index < states.Count; index++)
             {
-                return false;
-            }
-            if (key.StartsWith("tech:", StringComparison.OrdinalIgnoreCase))
-            {
-                return level >= 1;
-            }
-            if (!key.StartsWith("upgrade:", StringComparison.OrdinalIgnoreCase))
-            {
-                return false;
+                var state = states[index];
+                if (!scratch.Seen.Add((state.Code, state.IsComplete))) continue;
+
+                states[kept++] = state;
             }
 
-            int index;
-            return int.TryParse(
-                       key.Substring("upgrade:".Length),
-                       NumberStyles.Integer,
-                       CultureInfo.InvariantCulture,
-                       out index) &&
-                   level >= Math.Max(1, BwapiBroodWarTables.GetUpgradeMaxLevel(index));
+            states.RemoveRange(kept, states.Count - kept);
         }
 
-        private static List<UpgradeState> FilterUpgradeStatesForRace(Race race, IEnumerable<UpgradeState> states)
+        private static int CompareNames(UpgradeState left, UpgradeState right)
         {
-            return (states ?? new UpgradeState[0])
-                .Where(state => state != null &&
-                    IsStateKeyAllowedForRace(GetUpgradeStateKey(state), race) &&
-                    !IsNonResearchTechStateKey(GetUpgradeStateKey(state)))
-                .ToList();
+            var byKind = KindOrder(left.Kind).CompareTo(KindOrder(right.Kind));
+            if (byKind != 0) return byKind;
+            var byName = string.CompareOrdinal(
+                BwapiBroodWarTables.ResearchName(left.Kind, left.Id),
+                BwapiBroodWarTables.ResearchName(right.Kind, right.Id));
+            if (byName != 0) return byName;
+            var bySuffix = left.ShowsLevel.CompareTo(right.ShowsLevel);
+            return bySuffix != 0 || !left.ShowsLevel ? bySuffix : left.Level.CompareTo(right.Level);
         }
 
-        private static bool IsStateKeyAllowedForRace(string stateKey, Race race)
+        private static int KindOrder(TechTreeItemKind kind) => kind switch
         {
-            if (race == Race.Unknown || string.IsNullOrEmpty(stateKey))
+            TechTreeItemKind.Unit => 0,
+            TechTreeItemKind.Tech => 1,
+            _ => 2
+        };
+
+        private static void BuildBlockedAvailableCodes(IReadOnlyList<UpgradeState> knownStates, HashSet<int> blocked)
+        {
+            blocked.Clear();
+            for (var index = 0; index < knownStates.Count; index++)
+            {
+                var state = knownStates[index];
+                if (state.IsInProgress ||
+                    state.SecondsRemainingPrecise > 0d ||
+                    state.SecondsRemaining > 0 ||
+                    (state.IsComplete && IsAtMaxLevel(state)))
+                {
+                    blocked.Add(state.Code);
+                }
+            }
+        }
+
+        private static bool IsAtMaxLevel(UpgradeState state) => state.Kind switch
+        {
+            TechTreeItemKind.Tech => state.Level >= 1,
+            TechTreeItemKind.Upgrade => state.Level >= state.MaxLevel,
+            _ => false
+        };
+
+        private static bool IsAllowedForRace(UpgradeState state, Race race)
+        {
+            if (race == Race.Unknown)
             {
                 return true;
             }
-            Race stateRace;
-            if (UpgradeOpportunityRaceByStateKey.TryGetValue(stateKey, out stateRace))
+            if (UpgradeOpportunityRaceByCode.TryGetValue(state.Code, out var stateRace))
             {
                 return stateRace == race;
             }
-            return !IsCanonicalBwapiStateKey(stateKey);
+            return !IsCanonicalBwapiId(state);
         }
 
-        private static bool IsNonResearchTechStateKey(string stateKey)
-        {
-            int index;
-            return !string.IsNullOrEmpty(stateKey) &&
-                   stateKey.StartsWith("tech:", StringComparison.OrdinalIgnoreCase) &&
-                   int.TryParse(
-                       stateKey.Substring("tech:".Length),
-                       NumberStyles.Integer,
-                       CultureInfo.InvariantCulture,
-                       out index) &&
-                   NonResearchTechTypeIds.Contains(index);
-        }
+        private static bool IsNonResearchTech(UpgradeState state) =>
+            state.Kind == TechTreeItemKind.Tech && NonResearchTechTypeIds.Contains(state.Id);
 
-        private static bool IsCanonicalBwapiStateKey(string stateKey)
+        private static bool IsCanonicalBwapiId(UpgradeState state) => state.Kind switch
         {
-            if (stateKey == null)
-            {
-                return false;
-            }
-            int index;
-            if (stateKey.StartsWith("upgrade:", StringComparison.OrdinalIgnoreCase) &&
-                int.TryParse(stateKey.Substring("upgrade:".Length), NumberStyles.Integer, CultureInfo.InvariantCulture, out index))
-            {
-                return index >= 0 && index <= BwapiBroodWarTables.UpgradeTypeLastDataIndex;
-            }
-            if (stateKey.StartsWith("tech:", StringComparison.OrdinalIgnoreCase) &&
-                int.TryParse(stateKey.Substring("tech:".Length), NumberStyles.Integer, CultureInfo.InvariantCulture, out index))
-            {
-                return index >= 0 && index <= BwapiBroodWarTables.TechTypeLastDataIndex;
-            }
-            if (stateKey.StartsWith("unit:", StringComparison.OrdinalIgnoreCase) &&
-                int.TryParse(stateKey.Substring("unit:".Length), NumberStyles.Integer, CultureInfo.InvariantCulture, out index))
-            {
-                return BwapiBroodWarTables.GetUnitTypeInfo(index).IsBuilding;
-            }
-            return false;
-        }
-
-        private static List<UpgradeState> SortUpgradeStates(IEnumerable<UpgradeState> states)
-        {
-            return (states ?? new UpgradeState[0])
-                .Where(state => state != null && !string.IsNullOrEmpty(state.Name))
-                .GroupBy(state => GetUpgradeStateKey(state) + "|" + state.IsComplete.ToString(CultureInfo.InvariantCulture))
-                .Select(group => group.OrderByDescending(state => state.SecondsRemainingPrecise).First())
-                .OrderBy(state => state.IsComplete)
-                .ThenBy(state => state.Name)
-                .ToList();
-        }
-
-        private static string GetUpgradeStateKey(UpgradeState state)
-        {
-            if (state == null)
-            {
-                return string.Empty;
-            }
-            if (!string.IsNullOrEmpty(state.StateKey))
-            {
-                return state.StateKey;
-            }
-            var name = state.Name ?? string.Empty;
-            if (name.StartsWith("Upgrade ", StringComparison.OrdinalIgnoreCase))
-            {
-                int index;
-                var rawName = StripUpgradeLevel(name.Substring("Upgrade ".Length));
-                return BwapiBroodWarTables.TryGetUpgradeIndex(rawName, out index) ? UpgradeStateKey(index) : string.Empty;
-            }
-            if (name.StartsWith("Tech ", StringComparison.OrdinalIgnoreCase))
-            {
-                int index;
-                var rawName = name.Substring("Tech ".Length).Trim();
-                return BwapiBroodWarTables.TryGetTechIndex(rawName, out index) ? TechStateKey(index) : string.Empty;
-            }
-            var trimmedName = StripUpgradeLevel(name);
-            int rawIndex;
-            if (BwapiBroodWarTables.TryGetUpgradeIndex(trimmedName, out rawIndex))
-            {
-                return UpgradeStateKey(rawIndex);
-            }
-            if (BwapiBroodWarTables.TryGetTechIndex(name.Trim(), out rawIndex))
-            {
-                return TechStateKey(rawIndex);
-            }
-            return string.Empty;
-        }
-
-        private static string BuildUpgradeStateName(int upgradeId, int level)
-        {
-            var name = "Upgrade " + BwapiBroodWarTables.GetUpgradeTypeName(upgradeId);
-            return level > 0 && BwapiBroodWarTables.GetUpgradeMaxLevel(upgradeId) > 1
-                ? name + " +" + level.ToString(CultureInfo.InvariantCulture)
-                : name;
-        }
-
-        private static string StripUpgradeLevel(string name)
-        {
-            var marker = (name ?? string.Empty).LastIndexOf(" +", StringComparison.Ordinal);
-            return marker >= 0 ? name.Substring(0, marker).Trim() : (name ?? string.Empty).Trim();
-        }
+            TechTreeItemKind.Upgrade => state.Id >= 0 && state.Id <= BwapiBroodWarTables.UpgradeTypeLastDataIndex,
+            TechTreeItemKind.Tech => state.Id >= 0 && state.Id <= BwapiBroodWarTables.TechTypeLastDataIndex,
+            _ => true
+        };
     }
 }

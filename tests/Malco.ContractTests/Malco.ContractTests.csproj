@@ -1,14 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0-windows</TargetFramework>
-    <UseWPF>true</UseWPF>
     <IsTestProject>true</IsTestProject>
     <IsPackable>false</IsPackable>
     <Platforms>x64</Platforms>
     <PlatformTarget>x64</PlatformTarget>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>disable</Nullable>
-    <RestoreSources>$(LocalAppData)\BWRAPI\packages;https://api.nuget.org/v3/index.json</RestoreSources>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>
@@ -22,6 +21,5 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Malco\Malco.csproj" />
-    <ProjectReference Include="..\..\src\Malco.Launcher\Malco.Launcher.csproj" />
   </ItemGroup>
 </Project>

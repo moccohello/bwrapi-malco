@@ -12,17 +12,22 @@ namespace Malco
         {
             SchemaVersion = Configuration.HudLayoutFileStore.CurrentSchemaVersion;
             Language = MalcoPreferenceValues.NormalizeLanguage(null);
-            CompletionDisplayMode = MalcoPreferenceValues.Progress;
             CompletionCountdownSeconds = MalcoPreferenceValues.DefaultCompletionCountdownSeconds;
             UnitIconSize = MalcoPreferenceValues.IconMedium;
             BuildingIconSize = MalcoPreferenceValues.IconMedium;
             CompletedUpgradeIconSize = MalcoPreferenceValues.IconMedium;
             AvailableUpgradeIconSize = MalcoPreferenceValues.IconMedium;
             ResourceWorkerIconSize = MalcoPreferenceValues.IconMedium;
+            MorphIconSize = MalcoPreferenceValues.IconMedium;
+            BurrowedIconSize = MalcoPreferenceValues.IconMedium;
+            CargoIconSize = MalcoPreferenceValues.IconMedium;
+            SpellTimerIconSize = MalcoPreferenceValues.IconMedium;
             WorkerCountStyle = MalcoPreferenceValues.WorkerCountClassicGreen;
             Widgets = new Dictionary<string, WidgetLayout>(StringComparer.OrdinalIgnoreCase);
             ItemSettings = new Dictionary<string, HudItemSetting>(StringComparer.OrdinalIgnoreCase);
             AbilityDisplayModes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            AbilityDisplayPlace = MalcoPreferenceValues.AbilityPlaceUnit;
+            TargetHighlightPlace = MalcoPreferenceValues.AbilityPlaceUnit;
             HiddenSpellTimers = new List<string>();
             HiddenBurrowedUnitIds = new List<int>();
             ShowTransportCargo = true;
@@ -30,12 +35,13 @@ namespace Malco
             ShowMorphTargetIcons = true;
             ShowSpellTimers = true;
             ShowBurrowedUnits = true;
+            ShowAbilityReadiness = true;
+            StartStarCraft = true;
         }
 
         public static HudLayoutConfig CreateDefault()
         {
             var result = new HudLayoutConfig();
-            result.SchemaVersion = Configuration.HudLayoutFileStore.CurrentSchemaVersion;
             foreach (var definition in HudWidgetRegistry.EditorFeatures())
             {
                 var widget = new WidgetLayout
@@ -46,7 +52,7 @@ namespace Malco
                     Width = definition.Width,
                     Height = definition.Height
                 };
-                widget.UpdateRelativeBounds(1280d, 720d);
+                widget.UpdateRelativeBounds(WidgetLayout.CanvasWidth, WidgetLayout.CanvasHeight);
                 result.Widgets[definition.Key] = widget;
             }
             foreach (var key in DefaultHiddenItemKeys)
@@ -61,20 +67,15 @@ namespace Malco
             {
                 result.SetCompletionWarning(key, false);
             }
-            result.ShowMorphTargetIcons = true;
-            result.ShowSpellTimers = true;
-            result.ShowBurrowedUnits = true;
-            result.SetAbilityDisplayMode("unit:9", "tech:7");
-            result.SetAbilityDisplayMode("unit:67", "tech:19");
-            result.SetAbilityDisplayMode("unit:71", MalcoPreferenceValues.AbilityEnergy);
-            result.SetAbilityDisplayMode("unit:46", "tech:14");
-            result.SetAbilityDisplayMode("unit:45", "tech:13");
-            result.SetAbilityDisplayMode("unit:107", MalcoPreferenceValues.AbilityEnergy);
-            result.SetAbilityDisplayMode("unit:12", "tech:8");
-            result.SetAbilityDisplayMode("unit:1", MalcoPreferenceValues.AbilityEnergy);
-            result.SetAbilityDisplayMode("unit:60", "tech:25");
-            result.SetAbilityDisplayMode("unit:63", MalcoPreferenceValues.AbilityEnergy);
+            foreach (var unit in new[] { 9, 67, 71, 46, 45, 107, 12, 1, 60, 63 })
+            {
+                result.SetAbilityDisplayMode("unit:" + unit, MalcoPreferenceValues.AbilityEnergy);
+            }
+            result.AbilityDisplayPlace = MalcoPreferenceValues.AbilityPlaceBoth;
             result.ShowTransportCargo = false;
+            result.ShowMorphTargetIcons = false;
+            result.ShowBurrowedUnits = false;
+            result.ShowUnexploredTerrain = true;
             return result;
         }
 
@@ -120,8 +121,6 @@ namespace Malco
 
         public string Language { get; set; }
 
-        public string CompletionDisplayMode { get; set; }
-
         public int CompletionCountdownSeconds { get; set; }
 
         public string UnitIconSize { get; set; }
@@ -134,6 +133,14 @@ namespace Malco
 
         public string ResourceWorkerIconSize { get; set; }
 
+        public string MorphIconSize { get; set; }
+
+        public string BurrowedIconSize { get; set; }
+
+        public string CargoIconSize { get; set; }
+
+        public string SpellTimerIconSize { get; set; }
+
         public string WorkerCountStyle { get; set; }
 
         public Dictionary<string, WidgetLayout> Widgets { get; set; }
@@ -141,6 +148,14 @@ namespace Malco
         public Dictionary<string, HudItemSetting> ItemSettings { get; set; }
 
         public Dictionary<string, string> AbilityDisplayModes { get; set; }
+
+        public string AbilityDisplayPlace { get; set; }
+
+        public string TargetHighlightPlace { get; set; }
+
+        public List<string> HiddenSpellTimers { get; set; }
+
+        public List<int> HiddenBurrowedUnitIds { get; set; }
 
         public bool ShowTransportCargo { get; set; }
 
@@ -152,101 +167,122 @@ namespace Malco
 
         public bool ShowBurrowedUnits { get; set; }
 
-        public List<string> HiddenSpellTimers { get; set; }
+        public bool ShowUnexploredTerrain { get; set; }
 
-        public List<int> HiddenBurrowedUnitIds { get; set; }
+        public bool ShowAbilityReadiness { get; set; }
 
-        public bool SetSpellTimerVisible(string kind, bool visible)
+        public bool StartStarCraft { get; set; }
+
+        public void ReplaceKeepingLanguage(HudLayoutConfig source)
         {
-            if (!Data.SpellTimerCatalog.IsKnown(kind))
-            {
-                return false;
-            }
-            if (HiddenSpellTimers == null)
-            {
-                HiddenSpellTimers = new List<string>();
-            }
-            return visible ? HiddenSpellTimers.RemoveAll(item => item == kind) > 0 : AddOnce(HiddenSpellTimers, kind);
+            CompletionCountdownSeconds = source.CompletionCountdownSeconds;
+            UnitIconSize = source.UnitIconSize;
+            BuildingIconSize = source.BuildingIconSize;
+            CompletedUpgradeIconSize = source.CompletedUpgradeIconSize;
+            AvailableUpgradeIconSize = source.AvailableUpgradeIconSize;
+            ResourceWorkerIconSize = source.ResourceWorkerIconSize;
+            MorphIconSize = source.MorphIconSize;
+            BurrowedIconSize = source.BurrowedIconSize;
+            CargoIconSize = source.CargoIconSize;
+            SpellTimerIconSize = source.SpellTimerIconSize;
+            WorkerCountStyle = source.WorkerCountStyle;
+            Widgets = source.Widgets;
+            ItemSettings = source.ItemSettings;
+            AbilityDisplayModes = source.AbilityDisplayModes;
+            AbilityDisplayPlace = source.AbilityDisplayPlace;
+            TargetHighlightPlace = source.TargetHighlightPlace;
+            HiddenSpellTimers = source.HiddenSpellTimers;
+            HiddenBurrowedUnitIds = source.HiddenBurrowedUnitIds;
+            ShowTransportCargo = source.ShowTransportCargo;
+            ShowLarvaCountdown = source.ShowLarvaCountdown;
+            ShowMorphTargetIcons = source.ShowMorphTargetIcons;
+            ShowSpellTimers = source.ShowSpellTimers;
+            ShowBurrowedUnits = source.ShowBurrowedUnits;
+            ShowUnexploredTerrain = source.ShowUnexploredTerrain;
+            ShowAbilityReadiness = source.ShowAbilityReadiness;
+            StartStarCraft = source.StartStarCraft;
         }
 
-        public bool SetBurrowedUnitVisible(int unitId, bool visible)
+        private static readonly (string Key, string Fallback, Func<HudLayoutConfig, string> Get, Action<HudLayoutConfig, string> Set)[] IconSizes =
         {
-            if (!Data.BurrowableUnitCatalog.IsKnown(unitId))
-            {
-                return false;
-            }
-            if (HiddenBurrowedUnitIds == null)
-            {
-                HiddenBurrowedUnitIds = new List<int>();
-            }
-            return visible ? HiddenBurrowedUnitIds.RemoveAll(item => item == unitId) > 0 : AddOnce(HiddenBurrowedUnitIds, unitId);
-        }
+            (HudWidgetRegistry.Units, MalcoPreferenceValues.IconLarge, c => c.UnitIconSize, (c, v) => c.UnitIconSize = v),
+            (HudWidgetRegistry.Buildings, MalcoPreferenceValues.IconLarge, c => c.BuildingIconSize, (c, v) => c.BuildingIconSize = v),
+            (HudWidgetRegistry.Upgrades, MalcoPreferenceValues.IconMedium, c => c.CompletedUpgradeIconSize, (c, v) => c.CompletedUpgradeIconSize = v),
+            (HudWidgetRegistry.AvailableUpgrades, MalcoPreferenceValues.IconSmall, c => c.AvailableUpgradeIconSize, (c, v) => c.AvailableUpgradeIconSize = v),
+            (HudWidgetRegistry.ResourceWorkers, MalcoPreferenceValues.IconMedium, c => c.ResourceWorkerIconSize, (c, v) => c.ResourceWorkerIconSize = v),
+            (MalcoPreferenceValues.MorphIconsKey, MalcoPreferenceValues.IconMedium, c => c.MorphIconSize, (c, v) => c.MorphIconSize = v),
+            (MalcoPreferenceValues.BurrowedIconsKey, MalcoPreferenceValues.IconMedium, c => c.BurrowedIconSize, (c, v) => c.BurrowedIconSize = v),
+            (MalcoPreferenceValues.CargoIconsKey, MalcoPreferenceValues.IconMedium, c => c.CargoIconSize, (c, v) => c.CargoIconSize = v),
+            (MalcoPreferenceValues.SpellTimerIconsKey, MalcoPreferenceValues.IconMedium, c => c.SpellTimerIconSize, (c, v) => c.SpellTimerIconSize = v)
+        };
 
-        private static bool AddOnce<T>(List<T> list, T value)
+        private static int IconSizeIndex(string featureKey)
         {
-            if (list.Contains(value))
+            for (var index = 0; index < IconSizes.Length; index++)
             {
-                return false;
+                if (string.Equals(IconSizes[index].Key, featureKey, StringComparison.OrdinalIgnoreCase)) return index;
             }
-            list.Add(value);
-            return true;
+
+            return -1;
         }
 
         public string GetIconSize(string featureKey)
         {
-            if (string.Equals(featureKey, HudWidgetRegistry.Units, StringComparison.OrdinalIgnoreCase))
-                return MalcoPreferenceValues.NormalizeIconSize(UnitIconSize, MalcoPreferenceValues.IconLarge);
-            if (string.Equals(featureKey, HudWidgetRegistry.Buildings, StringComparison.OrdinalIgnoreCase))
-                return MalcoPreferenceValues.NormalizeIconSize(BuildingIconSize, MalcoPreferenceValues.IconLarge);
-            if (string.Equals(featureKey, HudWidgetRegistry.Upgrades, StringComparison.OrdinalIgnoreCase))
-                return MalcoPreferenceValues.NormalizeIconSize(CompletedUpgradeIconSize, MalcoPreferenceValues.IconMedium);
-            if (string.Equals(featureKey, HudWidgetRegistry.AvailableUpgrades, StringComparison.OrdinalIgnoreCase))
-                return MalcoPreferenceValues.NormalizeIconSize(AvailableUpgradeIconSize, MalcoPreferenceValues.IconSmall);
-            if (string.Equals(featureKey, "resource-workers", StringComparison.OrdinalIgnoreCase))
-                return MalcoPreferenceValues.NormalizeIconSize(ResourceWorkerIconSize, MalcoPreferenceValues.IconMedium);
-            return MalcoPreferenceValues.IconLarge;
+            var index = IconSizeIndex(featureKey);
+            return index < 0
+                ? MalcoPreferenceValues.IconLarge
+                : MalcoPreferenceValues.NormalizeIconSize(IconSizes[index].Get(this), IconSizes[index].Fallback);
         }
 
         public bool SetIconSize(string featureKey, string size)
         {
-            string normalized;
-            if (string.Equals(featureKey, HudWidgetRegistry.Units, StringComparison.OrdinalIgnoreCase))
-            {
-                if (!TryUpdateIconSize(UnitIconSize, size, MalcoPreferenceValues.IconLarge, out normalized))
-                    return false;
-                UnitIconSize = normalized;
-                return true;
-            }
-            if (string.Equals(featureKey, HudWidgetRegistry.Buildings, StringComparison.OrdinalIgnoreCase))
-            {
-                if (!TryUpdateIconSize(BuildingIconSize, size, MalcoPreferenceValues.IconLarge, out normalized))
-                    return false;
-                BuildingIconSize = normalized;
-                return true;
-            }
-            if (string.Equals(featureKey, HudWidgetRegistry.Upgrades, StringComparison.OrdinalIgnoreCase))
-            {
-                if (!TryUpdateIconSize(CompletedUpgradeIconSize, size, MalcoPreferenceValues.IconMedium, out normalized))
-                    return false;
-                CompletedUpgradeIconSize = normalized;
-                return true;
-            }
-            if (string.Equals(featureKey, HudWidgetRegistry.AvailableUpgrades, StringComparison.OrdinalIgnoreCase))
-            {
-                if (!TryUpdateIconSize(AvailableUpgradeIconSize, size, MalcoPreferenceValues.IconSmall, out normalized))
-                    return false;
-                AvailableUpgradeIconSize = normalized;
-                return true;
-            }
-            if (string.Equals(featureKey, "resource-workers", StringComparison.OrdinalIgnoreCase))
-            {
-                if (!TryUpdateIconSize(ResourceWorkerIconSize, size, MalcoPreferenceValues.IconMedium, out normalized))
-                    return false;
-                ResourceWorkerIconSize = normalized;
-                return true;
-            }
+            var before = GetIconSize(featureKey);
+            if (!StoreIconSize(featureKey, size)) return false;
+            WidgetLayout widget;
+            if (!Widgets.TryGetValue(featureKey, out widget)) return true;
+            var after = GetIconSize(featureKey);
+            widget.Width = MalcoPreferenceValues.ResizeForIconSize(widget.Width, before, after);
+            widget.Height = MalcoPreferenceValues.ResizeForIconSize(widget.Height, before, after);
+            if (widget.HasRelativeBounds) widget.UpdateRelativeSize(WidgetLayout.CanvasWidth, WidgetLayout.CanvasHeight);
+            return true;
+        }
 
-            return false;
+        private static bool HasIconSize(string key) =>
+            string.Equals(key, HudWidgetRegistry.Units, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(key, HudWidgetRegistry.Buildings, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(key, HudWidgetRegistry.Upgrades, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(key, HudWidgetRegistry.AvailableUpgrades, StringComparison.OrdinalIgnoreCase);
+
+        public bool IsSpellTimerShown(string kind) => !HiddenSpellTimers.Contains(kind);
+
+        public bool SetSpellTimerShown(string kind, bool shown)
+        {
+            if (string.IsNullOrWhiteSpace(kind) || IsSpellTimerShown(kind) == shown) return false;
+            if (shown) HiddenSpellTimers.RemoveAll(item => item == kind);
+            else HiddenSpellTimers.Add(kind);
+            return true;
+        }
+
+        public bool IsBurrowedUnitShown(int unitId) => !HiddenBurrowedUnitIds.Contains(unitId);
+
+        public bool SetBurrowedUnitShown(int unitId, bool shown)
+        {
+            if (IsBurrowedUnitShown(unitId) == shown) return false;
+            if (shown) HiddenBurrowedUnitIds.RemoveAll(item => item == unitId);
+            else HiddenBurrowedUnitIds.Add(unitId);
+            return true;
+        }
+
+        private bool StoreIconSize(string featureKey, string size)
+        {
+            var index = IconSizeIndex(featureKey);
+            if (index < 0) return false;
+            var entry = IconSizes[index];
+            var current = MalcoPreferenceValues.NormalizeIconSize(entry.Get(this), entry.Fallback);
+            var normalized = MalcoPreferenceValues.NormalizeIconSize(size, current);
+            if (string.Equals(current, normalized, StringComparison.Ordinal)) return false;
+            entry.Set(this, normalized);
+            return true;
         }
 
         public bool SetAbilityDisplayMode(string key, string mode)
@@ -259,26 +295,12 @@ namespace Malco
 
             var canonicalKey = "unit:" + unitId.ToString(CultureInfo.InvariantCulture);
             var normalized = MalcoPreferenceValues.NormalizeAbilityDisplayModeForUnit(unitId, mode);
-            string current;
-            if (AbilityDisplayModes != null &&
-                AbilityDisplayModes.TryGetValue(canonicalKey, out current) &&
-                string.Equals(
-                    MalcoPreferenceValues.NormalizeAbilityDisplayModeForUnit(unitId, current),
-                    normalized,
-                    StringComparison.Ordinal))
-            {
+            if (string.Equals(normalized, MalcoPreferenceValues.AbilityModeFor(unitId, null), StringComparison.Ordinal))
+                return AbilityDisplayModes.Remove(canonicalKey);
+            if (AbilityDisplayModes.TryGetValue(canonicalKey, out var current) &&
+                string.Equals(MalcoPreferenceValues.AbilityModeFor(unitId, current), normalized, StringComparison.Ordinal))
                 return false;
-            }
-            if ((AbilityDisplayModes == null || !AbilityDisplayModes.ContainsKey(canonicalKey)) &&
-                string.Equals(normalized, MalcoPreferenceValues.AbilityHidden, StringComparison.Ordinal))
-            {
-                return false;
-            }
 
-            if (AbilityDisplayModes == null)
-            {
-                AbilityDisplayModes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            }
             AbilityDisplayModes[canonicalKey] = normalized;
             return true;
         }
@@ -292,17 +314,6 @@ namespace Malco
                    AbilityCatalog.Find(unitId) != null;
         }
 
-        private static bool TryUpdateIconSize(
-            string current,
-            string requested,
-            string fallback,
-            out string normalized)
-        {
-            var normalizedCurrent = MalcoPreferenceValues.NormalizeIconSize(current, fallback);
-            normalized = MalcoPreferenceValues.NormalizeIconSize(requested, normalizedCurrent);
-            return !string.Equals(normalizedCurrent, normalized, StringComparison.Ordinal);
-        }
-
         public WidgetLayout GetOrCreate(
             string key,
             double x,
@@ -311,13 +322,7 @@ namespace Malco
             double height,
             bool enabledByDefault)
         {
-            WidgetLayout layout;
-            if (Widgets == null)
-            {
-                Widgets = new Dictionary<string, WidgetLayout>(StringComparer.OrdinalIgnoreCase);
-            }
-
-            if (!Widgets.TryGetValue(key, out layout) || layout == null)
+            if (!Widgets.TryGetValue(key, out var layout))
             {
                 layout = new WidgetLayout
                 {
@@ -340,25 +345,11 @@ namespace Malco
             return layout;
         }
 
-        public bool IsAvailableUpgradeAlertEnabled(string key)
-        {
-            HudItemSetting setting;
-            return string.IsNullOrEmpty(key) ||
-                   ItemSettings == null ||
-                   !ItemSettings.TryGetValue(key, out setting) ||
-                   setting == null ||
-                   setting.AvailableAlert;
-        }
+        public bool IsAvailableUpgradeAlertEnabled(string key) =>
+            string.IsNullOrEmpty(key) || !ItemSettings.TryGetValue(key, out var setting) || setting.AvailableAlert;
 
-        public bool IsCompletionWarningEnabled(string key)
-        {
-            HudItemSetting setting;
-            return string.IsNullOrEmpty(key) ||
-                   ItemSettings == null ||
-                   !ItemSettings.TryGetValue(key, out setting) ||
-                   setting == null ||
-                   setting.CompletionAlert;
-        }
+        public bool IsCompletionWarningEnabled(string key) =>
+            string.IsNullOrEmpty(key) || !ItemSettings.TryGetValue(key, out var setting) || setting.CompletionAlert;
 
         public void SetAvailableUpgradeAlert(string key, bool enabled)
         {
@@ -366,7 +357,6 @@ namespace Malco
             {
                 GetOrCreateItemSetting(key).AvailableAlert = enabled;
             }
-
         }
 
         public void SetCompletionWarning(string key, bool enabled)
@@ -375,18 +365,10 @@ namespace Malco
             {
                 GetOrCreateItemSetting(key).CompletionAlert = enabled;
             }
-
         }
 
-        public bool IsItemShown(string key)
-        {
-            HudItemSetting setting;
-            return string.IsNullOrEmpty(key) ||
-                   ItemSettings == null ||
-                   !ItemSettings.TryGetValue(key, out setting) ||
-                   setting == null ||
-                   setting.Show;
-        }
+        public bool IsItemShown(string key) =>
+            string.IsNullOrEmpty(key) || !ItemSettings.TryGetValue(key, out var setting) || setting.Show;
 
         public void SetItemShown(string key, bool enabled)
         {
@@ -400,13 +382,7 @@ namespace Malco
 
         public HudItemSetting GetOrCreateItemSetting(string key)
         {
-            if (ItemSettings == null)
-            {
-                ItemSettings = new Dictionary<string, HudItemSetting>(StringComparer.OrdinalIgnoreCase);
-            }
-
-            HudItemSetting setting;
-            if (!ItemSettings.TryGetValue(key, out setting) || setting == null)
+            if (!ItemSettings.TryGetValue(key, out var setting))
             {
                 setting = new HudItemSetting();
                 ItemSettings[key] = setting;
@@ -415,5 +391,4 @@ namespace Malco
             return setting;
         }
     }
-
 }

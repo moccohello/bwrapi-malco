@@ -1,220 +1,158 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 
 namespace Malco.Data
 {
     internal static class WorkerResourceGeometry
     {
         private const long BaseMineralRadiusSquared = 384L * 384L;
-        private const long MineralClusterLinkRadiusSquared = 256L * 256L;
+        private static readonly Comparison<FrameUnit> ByGroup = (left, right) =>
+            left.ResourceGroup != right.ResourceGroup ? left.ResourceGroup.CompareTo(right.ResourceGroup)
+            : left.X != right.X ? left.X.CompareTo(right.X)
+            : left.Y.CompareTo(right.Y);
 
-        public static List<MineralCluster> BuildMineralClusters(
-            IList<Tuple<int, int>> mineralFields)
+        private static readonly Comparison<MineralBaseCandidate> ByOrder =
+            (left, right) => left.Order.CompareTo(right.Order);
+
+        public static void BuildMineralClusters(List<FrameUnit> mineralFields, MineralClusterSet set)
         {
-            var fields = (mineralFields ?? new List<Tuple<int, int>>())
-                .Where(IsNonZeroPosition)
-                .OrderBy(field => field.Item1)
-                .ThenBy(field => field.Item2)
-                .ToList();
-            var clusters = new List<MineralCluster>();
-            var assigned = new bool[fields.Count];
-            for (var seed = 0; seed < fields.Count; seed++)
+            set.Sorted.Clear();
+            set.Members.Clear();
+            set.Clusters.Clear();
+            set.ClusterById.Clear();
+            for (var index = 0; index < mineralFields.Count; index++)
             {
-                if (assigned[seed])
-                {
-                    continue;
-                }
-
-                var members = new List<Tuple<int, int>>();
-                var pending = new Queue<int>();
-                assigned[seed] = true;
-                pending.Enqueue(seed);
-                while (pending.Count > 0)
-                {
-                    int current = pending.Dequeue();
-                    Tuple<int, int> field = fields[current];
-                    members.Add(field);
-                    for (var candidate = 0; candidate < fields.Count; candidate++)
-                    {
-                        if (assigned[candidate] ||
-                            DistanceSquared(
-                                field.Item1,
-                                field.Item2,
-                                fields[candidate].Item1,
-                                fields[candidate].Item2) >
-                            MineralClusterLinkRadiusSquared)
-                        {
-                            continue;
-                        }
-
-                        assigned[candidate] = true;
-                        pending.Enqueue(candidate);
-                    }
-                }
-
-                clusters.Add(new MineralCluster
-                {
-                    Fields = members,
-                    CenterX = (int)Math.Round(members.Average(field => field.Item1)),
-                    CenterY = (int)Math.Round(members.Average(field => field.Item2))
-                });
+                var field = mineralFields[index];
+                if (field.ResourceGroup != 0 && IsNonZeroPosition(new MapPoint(field.X, field.Y))) set.Sorted.Add(field);
             }
 
-            return clusters;
+            set.Sorted.Sort(ByGroup);
+            var fields = set.Sorted;
+            var start = 0;
+            while (start < fields.Count)
+            {
+                var group = fields[start].ResourceGroup;
+                var first = set.Members.Count;
+                long sumX = 0;
+                long sumY = 0;
+                var end = start;
+                for (; end < fields.Count && fields[end].ResourceGroup == group; end++)
+                {
+                    var field = new MapPoint(fields[end].X, fields[end].Y);
+                    sumX += field.X;
+                    sumY += field.Y;
+                    set.Members.Add(field);
+                    set.ClusterById[fields[end].Id] = set.Clusters.Count;
+                }
+
+                var count = end - start;
+                set.Clusters.Add(new MineralCluster
+                {
+                    Start = first,
+                    Count = count,
+                    CenterX = (int)Math.Round((double)sumX / count),
+                    CenterY = (int)Math.Round((double)sumY / count)
+                });
+                start = end;
+            }
         }
 
-        public static List<MineralBaseCandidate> SelectMineralClusterBases(
-            IList<MineralBaseCandidate> bases,
-            IList<MineralCluster> clusters)
+        public static void SelectMineralClusterBases(
+            List<MineralBaseCandidate> bases,
+            MineralClusterSet set,
+            List<MineralBaseCandidate> selected)
         {
-            var basesByCluster =
-                new Dictionary<MineralCluster, List<MineralBaseCandidate>>();
-            foreach (var baseCandidate in
-                     (bases ?? new List<MineralBaseCandidate>())
-                     .Where(candidate => candidate != null))
-            {
-                MineralCluster nearestCluster = null;
-                long nearestCenterDistance = long.MaxValue;
-                foreach (var cluster in
-                         (clusters ?? new List<MineralCluster>())
-                         .Where(cluster => cluster != null))
-                {
-                    long nearestPatchDistance = NearestDistanceSquared(
-                        Tuple.Create(baseCandidate.MapX, baseCandidate.MapY),
-                        cluster.Fields);
-                    if (nearestPatchDistance > BaseMineralRadiusSquared)
-                    {
-                        continue;
-                    }
+            selected.Clear();
+            var clusters = set.Clusters;
+            if (bases == null || clusters.Count == 0) return;
 
-                    long centerDistance = DistanceSquared(
+            if (set.Chosen.Length < clusters.Count) set.Chosen = new int[Math.Max(clusters.Count, 16)];
+            Array.Fill(set.Chosen, -1, 0, clusters.Count);
+
+            for (var baseIndex = 0; baseIndex < bases.Count; baseIndex++)
+            {
+                var baseCandidate = bases[baseIndex];
+                if (baseCandidate == null) continue;
+
+                var nearestCluster = -1;
+                long nearestCenterDistance = long.MaxValue;
+                for (var clusterIndex = 0; clusterIndex < clusters.Count; clusterIndex++)
+                {
+                    var cluster = clusters[clusterIndex];
+                    var nearestPatchDistance = NearestDistanceSquared(
+                        new MapPoint(baseCandidate.MapX, baseCandidate.MapY),
+                        set.Members,
+                        cluster.Start,
+                        cluster.Count);
+                    if (nearestPatchDistance > BaseMineralRadiusSquared) continue;
+
+                    var centerDistance = DistanceSquared(
                         baseCandidate.MapX,
                         baseCandidate.MapY,
                         cluster.CenterX,
                         cluster.CenterY);
                     if (centerDistance < nearestCenterDistance)
                     {
-                        nearestCluster = cluster;
+                        nearestCluster = clusterIndex;
                         nearestCenterDistance = centerDistance;
                     }
                 }
 
-                if (nearestCluster == null)
-                {
-                    continue;
-                }
+                if (nearestCluster < 0) continue;
 
-                List<MineralBaseCandidate> candidates;
-                if (!basesByCluster.TryGetValue(nearestCluster, out candidates))
+                var chosen = set.Chosen[nearestCluster];
+                if (chosen < 0)
                 {
-                    candidates = new List<MineralBaseCandidate>();
-                    basesByCluster[nearestCluster] = candidates;
+                    baseCandidate.MineralPatchCount = clusters[nearestCluster].Count;
+                    set.Chosen[nearestCluster] = selected.Count;
+                    selected.Add(baseCandidate);
                 }
-                candidates.Add(baseCandidate);
+                else
+                {
+                    var current = selected[chosen];
+                    var cluster = clusters[nearestCluster];
+                    if (nearestCenterDistance < DistanceSquared(current.MapX, current.MapY, cluster.CenterX, cluster.CenterY))
+                    {
+                        baseCandidate.MineralPatchCount = cluster.Count;
+                        selected[chosen] = baseCandidate;
+                    }
+                }
             }
 
-            return basesByCluster
-                .Select(pair =>
-                {
-                    MineralBaseCandidate selected = pair.Value
-                        .OrderBy(candidate => DistanceSquared(
-                            candidate.MapX,
-                            candidate.MapY,
-                            pair.Key.CenterX,
-                            pair.Key.CenterY))
-                        .ThenBy(candidate => candidate.Order)
-                        .First();
-                    selected.MineralPatchCount = pair.Key.Fields.Count;
-                    return selected;
-                })
-                .OrderBy(candidate => candidate.Order)
-                .ToList();
+            if (set.ClusterBase.Length < clusters.Count) set.ClusterBase = new MineralBaseCandidate[Math.Max(clusters.Count, 16)];
+            for (var clusterIndex = 0; clusterIndex < clusters.Count; clusterIndex++)
+            {
+                var chosenIndex = set.Chosen[clusterIndex];
+                set.ClusterBase[clusterIndex] = chosenIndex < 0 ? null : selected[chosenIndex];
+            }
+
+            StableSort.Sort(selected, ByOrder);
         }
 
-        public static Tuple<int, int> SnapToNearest(
-            Tuple<int, int> position,
-            IList<Tuple<int, int>> targets,
-            long maxDistanceSquared)
-        {
-            if (!IsNonZeroPosition(position) ||
-                targets == null ||
-                targets.Count == 0)
-            {
-                return position;
-            }
-
-            Tuple<int, int> nearest = null;
-            var nearestDistance = long.MaxValue;
-            foreach (var target in targets.Where(IsNonZeroPosition))
-            {
-                var distance = DistanceSquared(
-                    position.Item1,
-                    position.Item2,
-                    target.Item1,
-                    target.Item2);
-                if (distance < nearestDistance)
-                {
-                    nearest = target;
-                    nearestDistance = distance;
-                }
-            }
-
-            return nearest != null && nearestDistance <= maxDistanceSquared
-                ? nearest
-                : position;
-        }
-
-        public static long DistanceSquared(
-            int x1,
-            int y1,
-            int x2,
-            int y2)
+        public static long DistanceSquared(int x1, int y1, int x2, int y2)
         {
             var dx = x1 - x2;
             var dy = y1 - y2;
             return ((long)dx * dx) + ((long)dy * dy);
         }
 
-        public static long NearestDistanceSquared(
-            Tuple<int, int> position,
-            IEnumerable<Tuple<int, int>> candidates)
+        public static long NearestDistanceSquared(MapPoint position, List<MapPoint> candidates, int start, int count)
         {
-            if (!IsNonZeroPosition(position))
-            {
-                return long.MaxValue;
-            }
+            if (!IsNonZeroPosition(position)) return long.MaxValue;
 
             var nearest = long.MaxValue;
-            foreach (var candidate in
-                     (candidates ?? Enumerable.Empty<Tuple<int, int>>())
-                     .Where(IsNonZeroPosition))
+            for (var index = start; index < start + count; index++)
             {
-                nearest = Math.Min(
-                    nearest,
-                    DistanceSquared(
-                        position.Item1,
-                        position.Item2,
-                        candidate.Item1,
-                        candidate.Item2));
+                var candidate = candidates[index];
+                if (!IsNonZeroPosition(candidate)) continue;
+
+                var distance = DistanceSquared(position.X, position.Y, candidate.X, candidate.Y);
+                if (distance < nearest) nearest = distance;
             }
 
             return nearest;
         }
 
-        public static bool IsNonZeroPosition(Tuple<int, int> position)
-        {
-            return position != null &&
-                   (position.Item1 != 0 || position.Item2 != 0);
-        }
-
-        public static string BuildPositionKey(Tuple<int, int> position)
-        {
-            return position.Item1.ToString(
-                       System.Globalization.CultureInfo.InvariantCulture) +
-                   ":" +
-                   position.Item2.ToString(
-                       System.Globalization.CultureInfo.InvariantCulture);
-        }
+        public static bool IsNonZeroPosition(MapPoint position) => position.X != 0 || position.Y != 0;
     }
 }

@@ -1,42 +1,22 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
+using Malco.Data;
 
 namespace Malco.Models
 {
     internal sealed class GameSnapshot
     {
         public GameSnapshot()
-            : this(
-                DateTime.MinValue,
-                false,
-                Race.Unknown,
-                -1,
-                0,
-                0,
-                0,
-                0,
-                string.Empty,
-                Array.Empty<UnitCount>(),
-                Array.Empty<UnitCount>(),
-                Array.Empty<GasWorkerGroup>(),
-                Array.Empty<MineralWorkerGroup>(),
-                Array.Empty<UpgradeState>(),
-                Array.Empty<UpgradeState>(),
-                Array.Empty<UnitSpatialState>())
+            : this(false, Race.Unknown, -1, 0, 0, null, null, null, null, null, null, null)
         {
         }
 
         internal GameSnapshot(
-            DateTime capturedAt,
             bool isInMatch,
             Race race,
             int localPlayerId,
             int workersTotal,
             int workersIdle,
-            int workersActive,
-            int workersUnknown,
-            string workerStateStatus,
             IEnumerable<UnitCount> unitCounts,
             IEnumerable<UnitCount> buildingCounts,
             IEnumerable<GasWorkerGroup> gasWorkerGroups,
@@ -45,59 +25,81 @@ namespace Malco.Models
             IEnumerable<UpgradeState> availableUpgrades,
             IEnumerable<UnitSpatialState> unitSpatialStates)
         {
-            CapturedAt = capturedAt;
+            Set(isInMatch, race, localPlayerId, workersTotal, workersIdle);
+            UnitCountList = Copy(unitCounts);
+            BuildingCountList = Copy(buildingCounts);
+            GasWorkerGroupList = Copy(gasWorkerGroups);
+            MineralWorkerGroupList = Copy(mineralWorkerGroups);
+            UpgradeList = Copy(upgrades);
+            AvailableUpgradeList = Copy(availableUpgrades);
+            UnitSpatialStateList = Copy(unitSpatialStates);
+            OwnedTechnologyRacePolicy.Resolve(race, 0, RaceList);
+        }
+
+        public bool IsInMatch { get; private set; }
+
+        public Race Race { get; private set; }
+
+        public int LocalPlayerId { get; private set; }
+
+        public int WorkersTotal { get; private set; }
+
+        public int WorkersIdle { get; private set; }
+
+        public IReadOnlyList<UnitCount> UnitCounts => UnitCountList;
+
+        public IReadOnlyList<UnitCount> BuildingCounts => BuildingCountList;
+
+        public IReadOnlyList<GasWorkerGroup> GasWorkerGroups => GasWorkerGroupList;
+
+        public IReadOnlyList<MineralWorkerGroup> MineralWorkerGroups => MineralWorkerGroupList;
+
+        public IReadOnlyList<UpgradeState> Upgrades => UpgradeList;
+
+        public IReadOnlyList<UpgradeState> AvailableUpgrades => AvailableUpgradeList;
+
+        public IReadOnlyList<UnitSpatialState> UnitSpatialStates => UnitSpatialStateList;
+
+        public IReadOnlyList<Race> Races => RaceList;
+
+        internal List<UnitCount> UnitCountList { get; }
+
+        internal List<UnitCount> BuildingCountList { get; }
+
+        internal List<GasWorkerGroup> GasWorkerGroupList { get; }
+
+        internal List<MineralWorkerGroup> MineralWorkerGroupList { get; }
+
+        internal List<UpgradeState> UpgradeList { get; }
+
+        internal List<UpgradeState> AvailableUpgradeList { get; }
+
+        internal List<UnitSpatialState> UnitSpatialStateList { get; }
+
+        internal List<Race> RaceList { get; } = new List<Race>();
+
+        internal byte[] UpgradeMaxRepeats { get; set; } = Array.Empty<byte>();
+
+        internal ushort[] TechEnergyCost { get; set; } = Array.Empty<ushort>();
+
+        internal UnitTypeTable UnitTypes { get; set; } = UnitTypeTable.Empty;
+
+        public int MaxLevelOf(int upgrade) =>
+            (uint)upgrade < (uint)UpgradeMaxRepeats.Length ? UpgradeMaxRepeats[upgrade] : 0;
+
+        public int EnergyCostOf(int tech) =>
+            (uint)tech < (uint)TechEnergyCost.Length ? TechEnergyCost[tech] : ushort.MaxValue;
+
+        internal void Set(bool isInMatch, Race race, int localPlayerId, int workersTotal, int workersIdle)
+        {
             IsInMatch = isInMatch;
             Race = race;
             LocalPlayerId = localPlayerId;
             WorkersTotal = workersTotal;
             WorkersIdle = workersIdle;
-            WorkersActive = workersActive;
-            WorkersUnknown = workersUnknown;
-            WorkerStateStatus = workerStateStatus ?? string.Empty;
-            UnitCounts = Freeze(unitCounts);
-            BuildingCounts = Freeze(buildingCounts);
-            GasWorkerGroups = Freeze(gasWorkerGroups);
-            MineralWorkerGroups = Freeze(mineralWorkerGroups);
-            Upgrades = Freeze(upgrades);
-            AvailableUpgrades = Freeze(availableUpgrades);
-            UnitSpatialStates = Freeze(unitSpatialStates);
         }
 
-        public DateTime CapturedAt { get; }
-
-        public bool IsInMatch { get; }
-
-        public Race Race { get; }
-
-        public int LocalPlayerId { get; }
-
-        public int WorkersTotal { get; }
-
-        public int WorkersIdle { get; }
-
-        public int WorkersActive { get; }
-
-        public int WorkersUnknown { get; }
-
-        public string WorkerStateStatus { get; }
-
-        public IReadOnlyList<UnitCount> UnitCounts { get; }
-
-        public IReadOnlyList<UnitCount> BuildingCounts { get; }
-
-        public IReadOnlyList<GasWorkerGroup> GasWorkerGroups { get; }
-
-        public IReadOnlyList<MineralWorkerGroup> MineralWorkerGroups { get; }
-
-        public IReadOnlyList<UpgradeState> Upgrades { get; }
-
-        public IReadOnlyList<UpgradeState> AvailableUpgrades { get; }
-
-        public IReadOnlyList<UnitSpatialState> UnitSpatialStates { get; }
-
-        private static IReadOnlyList<T> Freeze<T>(IEnumerable<T> values)
-        {
-            return Array.AsReadOnly((values ?? Array.Empty<T>()).ToArray());
-        }
+        private static List<T> Copy<T>(IEnumerable<T> values) =>
+            values == null ? new List<T>() : new List<T>(values);
     }
 }

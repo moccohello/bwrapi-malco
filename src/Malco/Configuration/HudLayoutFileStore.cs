@@ -10,17 +10,7 @@ namespace Malco.Configuration
     {
         internal const int CurrentSchemaVersion = 3;
 
-        private static readonly JsonSerializerOptions SerializerOptions = new JsonSerializerOptions
-        {
-            PropertyNameCaseInsensitive = true,
-            WriteIndented = true
-        };
-
         private readonly string _path;
-        private bool _writeBlocked;
-        private string _writeBlockedMessage = string.Empty;
-
-        public bool IsWriteBlocked { get { return _writeBlocked; } }
 
         public HudLayoutFileStore(string path)
         {
@@ -34,57 +24,41 @@ namespace Malco.Configuration
 
         public LayoutLoadResult Load()
         {
-            _writeBlocked = false;
-            _writeBlockedMessage = string.Empty;
-
             if (!File.Exists(_path))
             {
                 return new LayoutLoadResult(
                     LayoutLoadStatus.Missing,
                     HudLayoutConfig.CreateDefault(),
-                    false,
                     "No settings file exists; defaults are active.");
             }
 
-            HudLayoutConfig primary;
-            bool primaryNewer;
-            bool primaryUnsupported;
-            if (!TryRead(_path, out primary, out primaryNewer, out primaryUnsupported))
+            if (!TryRead(_path, out var layout))
             {
-                if (primaryNewer)
-                {
-                    return BlockedLoad(
-                        LayoutLoadStatus.NewerSchemaPreserved,
-                        "The settings file uses a newer schema and was left unchanged. " +
-                        "Back up, move or rename hud-layout.json, then retry save.");
-                }
-                if (primaryUnsupported)
-                {
-                    return new LayoutLoadResult(
-                        LayoutLoadStatus.ResetToDefaults,
-                        HudLayoutConfig.CreateDefault(),
-                        false,
-                        "The previous settings schema was reset; defaults are active.");
-                }
-                return BlockedLoad(
-                    LayoutLoadStatus.CorruptSourcePreserved,
-                    "The settings file could not be read and was left unchanged. " +
-                    "Back up, move or rename hud-layout.json, then retry save.");
+                return new LayoutLoadResult(
+                    LayoutLoadStatus.ResetToDefaults,
+                    HudLayoutConfig.CreateDefault(),
+                    "The settings file could not be used and was moved to " + MoveAside() + "; defaults are active.");
             }
 
-            return new LayoutLoadResult(
-                LayoutLoadStatus.Loaded,
-                primary,
-                false,
-                "Settings loaded.");
+            return new LayoutLoadResult(LayoutLoadStatus.Loaded, layout, "Settings loaded.");
+        }
+
+        private string MoveAside()
+        {
+            var aside = _path + ".broken";
+            try
+            {
+                File.Move(_path, aside, true);
+                return aside;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                return "nowhere (" + ex.Message + ")";
+            }
         }
 
         public LayoutSaveResult Save(HudLayoutSnapshot snapshot)
         {
-            if (_writeBlocked)
-            {
-                return new LayoutSaveResult(LayoutSaveStatus.WriteBlocked, _writeBlockedMessage);
-            }
             string attemptPath = null;
             try
             {
@@ -104,39 +78,6 @@ namespace Malco.Configuration
             }
         }
 
-        public LayoutSaveResult RecoverAndSave(HudLayoutSnapshot snapshot)
-        {
-            if (!_writeBlocked)
-            {
-                return Save(snapshot);
-            }
-            if (File.Exists(_path))
-            {
-                return new LayoutSaveResult(LayoutSaveStatus.WriteBlocked, _writeBlockedMessage);
-            }
-
-            string attemptPath = null;
-            try
-            {
-                attemptPath = WriteNewTemporary(snapshot);
-                // File.Move does not overwrite. If another process recreates the
-                // preserved primary after the checks above, recovery fails closed.
-                File.Move(attemptPath, _path);
-                attemptPath = null;
-                _writeBlocked = false;
-                _writeBlockedMessage = string.Empty;
-                return new LayoutSaveResult(LayoutSaveStatus.Saved, "Settings recovered and saved.");
-            }
-            catch (Exception ex)
-            {
-                DeleteAttemptFile(attemptPath);
-                return new LayoutSaveResult(
-                    LayoutSaveStatus.Failed,
-                    "Settings recovery could not create a new source: " +
-                    ex.Message);
-            }
-        }
-
         private static void DeleteAttemptFile(string path)
         {
             if (string.IsNullOrEmpty(path))
@@ -148,9 +89,8 @@ namespace Malco.Configuration
             {
                 File.Delete(path);
             }
-            catch
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
-                // The original settings file remains authoritative.
             }
         }
 
@@ -158,9 +98,9 @@ namespace Malco.Configuration
         {
             var directory = Path.GetDirectoryName(_path);
             if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
-            var document = (snapshot ?? HudLayoutSnapshot.FromLayout(null)).ToMutable();
+            var document = snapshot.ToMutable();
             document.SchemaVersion = CurrentSchemaVersion;
-            var json = JsonSerializer.Serialize(document, SerializerOptions);
+            var json = JsonSerializer.Serialize(document, HudLayoutJson.Default.HudLayoutConfig);
             var attemptPath = _path + ".saving." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
@@ -168,12 +108,13 @@ namespace Malco.Configuration
                     attemptPath,
                     FileMode.CreateNew,
                     FileAccess.Write,
-                    FileShare.None))
+                    FileShare.None,
+                    4096,
+                    FileOptions.WriteThrough))
                 {
-                    using (var writer = new StreamWriter(stream, new UTF8Encoding(false)))
-                    {
-                        writer.Write(json);
-                    }
+                    var bytes = new UTF8Encoding(false).GetBytes(json);
+                    stream.Write(bytes, 0, bytes.Length);
+                    stream.Flush(true);
                 }
             }
             catch
@@ -182,16 +123,6 @@ namespace Malco.Configuration
                 throw;
             }
             return attemptPath;
-        }
-
-        private LayoutLoadResult BlockedLoad(
-            LayoutLoadStatus status,
-            string message,
-            HudLayoutConfig safeLayout = null)
-        {
-            _writeBlocked = true;
-            _writeBlockedMessage = message ?? "Settings writes are blocked until recovery is acknowledged.";
-            return new LayoutLoadResult(status, safeLayout ?? HudLayoutConfig.CreateDefault(), true, _writeBlockedMessage);
         }
     }
 }

@@ -2,11 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
-using BwrApi.Client;
 using Malco.Configuration.Models;
 using Malco.Data;
 using Malco.Models;
-using Malco.Presentation.Spatial;
+using Malco.Scene.Displays;
 using Xunit;
 
 namespace Malco.ContractTests
@@ -23,94 +22,129 @@ namespace Malco.ContractTests
                 powered: null,
                 interruptible: null,
                 loaded: null,
-                secondaryOrderId: null,
+                cloaked: null,
                 lockdownTimer: null,
                 maelstromTimer: null,
                 stasisTimer: null,
                 spiderMineCount: null);
-            var runtime = Map(sourceUnit);
-            var state = new UnitSpatialStateProjector()
-                .Build(runtime.Units, runtime.CompletedUnitCounts)
-                .Single();
+            var state = FrameFixtures.SpatialStates(FrameFixtures.Frame(new[] { sourceUnit })).Single();
 
-            Assert.Null(runtime.Units.Single().IsCompletedObservation);
             Assert.Null(state.IsCompleted);
             Assert.Null(state.IsPowered);
             Assert.Null(state.IsInterruptible);
             Assert.Null(state.IsLoaded);
-            Assert.Null(state.SecondaryOrderId);
+            Assert.Null(state.IsCloaked);
             Assert.Null(state.LockdownTimer);
             Assert.Null(state.MaelstromTimer);
             Assert.Null(state.StasisTimer);
             Assert.Null(state.SpiderMineCount);
             Assert.Null(state.CompletedNuclearMissileCount);
-
-            var frozen = FrozenSemanticSnapshot.Freeze(SnapshotWith(state));
-            Assert.Null(frozen.UnitSpatialStates.Single().LockdownTimer);
-            Assert.Null(frozen.UnitSpatialStates.Single().CompletedNuclearMissileCount);
         }
 
         [Fact]
         public void ScannerSweepRequiresConfirmedCompletionAndPower()
         {
-            Assert.Equal(
-                "ready=Scanner Sweep",
-                Token(SemanticUnit(107, energy: 50, powered: true), 4, researched: false));
-            Assert.Empty(Token(SemanticUnit(107, energy: 50, powered: false), 4, researched: false));
-            Assert.Empty(Token(SemanticUnit(107, energy: 50, powered: null), 4, researched: false));
-            Assert.Empty(Token(SemanticUnit(107, energy: 50, completed: null, powered: true), 4, researched: false));
+            Assert.True(Ready(SemanticUnit(107, energy: 50, powered: true), 4, researched: false));
+            Assert.False(Ready(SemanticUnit(107, energy: 50, powered: false), 4, researched: false));
+            Assert.False(Ready(SemanticUnit(107, energy: 50, powered: null), 4, researched: false));
+            Assert.False(Ready(SemanticUnit(107, energy: 50, completed: null, powered: true), 4, researched: false));
         }
 
         [Fact]
         public void CasterReadinessRequiresKnownUnblockedCommandState()
         {
-            Assert.Equal("ready=Cloaking Field", Token(SemanticUnit(8, energy: 25), 9));
-            Assert.Empty(Token(SemanticUnit(8, energy: 25, completed: null), 9));
-            Assert.Empty(Token(SemanticUnit(8, energy: 25, interruptible: null), 9));
-            Assert.Empty(Token(SemanticUnit(8, energy: 25, loaded: null), 9));
-            Assert.Empty(Token(SemanticUnit(8, energy: 25, lockdownTimer: null), 9));
-            Assert.Empty(Token(SemanticUnit(8, energy: 25, maelstromTimer: 1), 9));
-            Assert.Empty(Token(SemanticUnit(8, energy: 25, stasisTimer: null), 9));
-            Assert.Empty(Token(SemanticUnit(8, energy: 25, orderId: 41), 9));
-            Assert.Empty(Token(SemanticUnit(8, energy: 25, hitPointsRaw: 0), 9));
+            Assert.True(Ready(SemanticUnit(8, energy: 25), 9));
+            Assert.False(Ready(SemanticUnit(8, energy: 25, completed: null), 9));
+            Assert.False(Ready(SemanticUnit(8, energy: 25, interruptible: null), 9));
+            Assert.False(Ready(SemanticUnit(8, energy: 25, loaded: null), 9));
+            Assert.False(Ready(SemanticUnit(8, energy: 25, lockdownTimer: null), 9));
+            Assert.False(Ready(SemanticUnit(8, energy: 25, maelstromTimer: 1), 9));
+            Assert.False(Ready(SemanticUnit(8, energy: 25, stasisTimer: null), 9));
+            Assert.False(Ready(SemanticUnit(8, energy: 25, orderId: 41), 9));
+            Assert.False(Ready(SemanticUnit(8, energy: 25, hitPointsRaw: 0), 9));
         }
 
         [Fact]
-        public void CloakingTechIsSuppressedWhileCloakOrderIsActiveOrUnknown()
+        public void CloakingFieldIsReadyOnlyWhenTheUnitIsKnownNotCloaked()
         {
-            Assert.Equal("ready=Cloaking Field", Token(SemanticUnit(8, energy: 25, secondaryOrderId: 0), 9));
-            Assert.Empty(Token(SemanticUnit(8, energy: 25, secondaryOrderId: 109), 9));
-            Assert.Empty(Token(SemanticUnit(8, energy: 25, secondaryOrderId: null), 9));
+            Assert.True(Ready(SemanticUnit(8, energy: 25, cloaked: false), 9));
+            Assert.False(Ready(SemanticUnit(8, energy: 25, cloaked: true), 9));
+            Assert.False(Ready(SemanticUnit(8, energy: 25, cloaked: null), 9));
         }
 
         [Fact]
-        public void MineAndSiegeReadinessRequireAmmoAndSettledOrders()
+        public void MineReadinessRequiresAmmoAndSiegeModeIsNoChoice()
         {
-            Assert.Equal(
-                "ready=Spider Mines",
-                Token(SemanticUnit(2, energy: null, spiderMineCount: 3), 13));
-            Assert.Empty(Token(SemanticUnit(2, energy: null, spiderMineCount: 0), 13));
-            Assert.Empty(Token(SemanticUnit(2, energy: null, spiderMineCount: null), 13));
-            Assert.Empty(Token(SemanticUnit(2, energy: null, spiderMineCount: 3), 13, researched: false));
+            Assert.True(Ready(SemanticUnit(2, energy: null, spiderMineCount: 3), 3));
+            Assert.False(Ready(SemanticUnit(2, energy: null, spiderMineCount: 0), 3));
+            Assert.False(Ready(SemanticUnit(2, energy: null, spiderMineCount: null), 3));
+            Assert.False(Ready(SemanticUnit(2, energy: null, spiderMineCount: 3), 3, researched: false));
 
-            Assert.Equal("ready=Tank Siege Mode", Token(SemanticUnit(5, energy: null), 30));
-            Assert.Empty(Token(SemanticUnit(5, energy: null, orderId: 98), 30));
-            Assert.Empty(Token(SemanticUnit(5, energy: null, orderId: 99), 30));
+            Assert.Null(AbilityCatalog.Find(5));
+            var old = HudLayoutConfig.CreateDefault();
+            old.AbilityDisplayModes["unit:5"] = "tech:5";
+            Assert.DoesNotContain("unit:5", HudLayoutSnapshot.FromLayout(old).AbilityDisplayModes.Keys);
+            Assert.True(Ready(SemanticUnit(45, energy: 150), 13));
+        }
+
+        [Fact]
+        public void EachCasterTakesHiddenOrAnyMixOfEnergyAndItsTechs()
+        {
+            Assert.Equal("tech:7", MalcoPreferenceValues.AbilityModeFor(9, "tech:7"));
+            Assert.Equal("energy,tech:6,tech:7", MalcoPreferenceValues.AbilityModeFor(9, "tech:7, ENERGY,tech:6,tech:6,tech:45"));
+            Assert.Equal(MalcoPreferenceValues.AbilityHidden, MalcoPreferenceValues.AbilityModeFor(9, "tech:45"));
+
+            var layout = HudLayoutConfig.CreateDefault();
+            Assert.True(layout.SetAbilityDisplayMode("unit:9", "tech:7,energy"));
+            Assert.Equal("energy,tech:7", layout.AbilityDisplayModes["unit:9"]);
+            var choice = HudDisplayPreferences.FromLayout(HudLayoutSnapshot.FromLayout(layout)).Abilities(9);
+            Assert.True(choice.Energy);
+            Assert.Equal(new[] { 7 }, choice.Techs.Select(ability => ability.TechId));
+            Assert.True(layout.SetAbilityDisplayMode("unit:9", MalcoPreferenceValues.AbilityHidden));
+            Assert.True(HudDisplayPreferences.FromLayout(HudLayoutSnapshot.FromLayout(layout)).Abilities(9).IsHidden);
+        }
+
+        [Fact]
+        public void MarksHoldTheEnergyAndEveryReadyChosenTech()
+        {
+            var state = FrameFixtures.SpatialStates(FrameFixtures.Frame(new[] { SemanticUnit(9, energy: 120) })).Single();
+            var snapshot = SnapshotWith(state, new[] { Researched(2) });
+            var layout = new HudLayoutConfig();
+            layout.AbilityDisplayModes["unit:9"] = "energy,tech:6,tech:2,tech:7";
+            layout.AbilityDisplayPlace = MalcoPreferenceValues.AbilityPlaceUnit;
+            var marks = UnitOverlayRules.OnUnit(snapshot, snapshot.UnitSpatialStates.Single(), HudDisplayPreferences.FromLayout(HudLayoutSnapshot.FromLayout(layout)));
+            Assert.Equal(120, marks.Energy);
+            Assert.Equal(3, marks.Slots);
+            Assert.Equal(0b011, marks.Ready);
+        }
+
+        [Theory]
+        [InlineData(true, 0b1)]
+        [InlineData(false, 0b0)]
+        public void ResearchReadFromTheFrameDecidesTheReadyMark(bool researched, int ready)
+        {
+            var frame = FrameFixtures.Frame(
+                new[] { SemanticUnit(9, energy: 120) },
+                techs: new[] { new FrameTech { Player = 0, TechType = 2, Researched = researched, Available = !researched } });
+            var snapshot = FrameFixtures.Snapshot(frame);
+            var layout = new HudLayoutConfig();
+            layout.AbilityDisplayModes["unit:9"] = "energy,tech:2";
+            var marks = UnitOverlayRules.OnUnit(snapshot, snapshot.UnitSpatialStates.Single(), HudDisplayPreferences.FromLayout(HudLayoutSnapshot.FromLayout(layout)));
+            Assert.Equal(120, marks.Energy);
+            Assert.Equal(ready, marks.Ready);
         }
 
         [Fact]
         public void NuclearStrikeRequiresAConfirmedCompletedMissileCountWithoutEnergyOrResearch()
         {
-            Assert.Equal(
-                "ready=Nuclear Strike",
-                Token(
+            Assert.True(Ready(
                     SemanticUnit(1, energy: null),
                     45,
                     researched: false,
                     includeMissileCount: true,
                     missileCount: 1));
-            Assert.Empty(Token(SemanticUnit(1, energy: null), 45));
-            Assert.Empty(Token(
+            Assert.False(Ready(SemanticUnit(1, energy: null), 45));
+            Assert.False(Ready(
                 SemanticUnit(1, energy: null),
                 45,
                 researched: false,
@@ -119,84 +153,54 @@ namespace Malco.ContractTests
         }
 
         [Fact]
-        public void ReadinessFactChangesInvalidateTheSemanticSnapshotKey()
+        public void TurningReadinessOffHidesBothPlacesAndKeepsEachUnitsChoice()
         {
-            var idle = new UnitSpatialState { UnitTag = "wraith", UnitId = 8, SecondaryOrderId = 0 };
-            var cloaking = new UnitSpatialState { UnitTag = "wraith", UnitId = 8, SecondaryOrderId = 109 };
+            var old = System.Text.Json.JsonSerializer.Deserialize("{}", Malco.Configuration.HudLayoutJson.Default.HudLayoutConfig);
+            Assert.True(old.ShowAbilityReadiness);
 
-            Assert.NotEqual(
-                GameSnapshotSemanticKey.Build(SnapshotWith(idle)),
-                GameSnapshotSemanticKey.Build(SnapshotWith(cloaking)));
+            var layout = HudLayoutConfig.CreateDefault();
+            layout.AbilityDisplayPlace = MalcoPreferenceValues.AbilityPlaceBoth;
+            layout.ShowAbilityReadiness = false;
+            var preferences = HudDisplayPreferences.FromLayout(HudLayoutSnapshot.FromLayout(layout));
+
+            Assert.False(preferences.AbilitiesOnUnits);
+            Assert.False(preferences.AbilitiesInSelection);
+            Assert.True(preferences.Abilities(9).Energy);
         }
 
-        private static string Token(
-            BwrApiSemanticUnitV1 unit,
+        [Fact]
+        public void EnergyModeOnAUnitWithoutManaReadsAsHidden()
+        {
+            Assert.Equal(MalcoPreferenceValues.AbilityHidden, MalcoPreferenceValues.AbilityModeFor(5, MalcoPreferenceValues.AbilityEnergy));
+            Assert.Equal(MalcoPreferenceValues.AbilityEnergy, MalcoPreferenceValues.AbilityModeFor(1, MalcoPreferenceValues.AbilityEnergy));
+        }
+
+        private static bool Ready(
+            FrameUnit unit,
             int techId,
             bool researched = true,
             bool includeMissileCount = false,
             uint missileCount = 0)
         {
             var counts = includeMissileCount
-                ? new[] { new BwrApiSemanticUnitCountV1(0, 14, missileCount) }
-                : Array.Empty<BwrApiSemanticUnitCountV1>();
-            var runtime = Map(unit, counts);
-            var state = new UnitSpatialStateProjector()
-                .Build(runtime.Units, runtime.CompletedUnitCounts)
-                .Single();
-            var upgrades = researched
-                ? new[] { new UpgradeState { StateKey = "tech:" + techId, IsComplete = true } }
-                : Array.Empty<UpgradeState>();
-            var snapshot = FrozenSemanticSnapshot.Freeze(SnapshotWith(state, upgrades));
+                ? new[] { new FrameUnitCount { Player = 0, UnitType = 14, Completed = missileCount } }
+                : Array.Empty<FrameUnitCount>();
+            var state = FrameFixtures.SpatialStates(FrameFixtures.Frame(new[] { unit }, counts: counts)).Single();
+            var upgrades = researched ? new[] { Researched(techId) } : Array.Empty<UpgradeState>();
+            var snapshot = SnapshotWith(state, upgrades);
             var layout = new HudLayoutConfig();
-            layout.AbilityDisplayModes["unit:" + unit.UnitTypeId] = "tech:" + techId;
-            return SpatialPresenter.BuildAbilityToken(
+            layout.AbilityDisplayModes["unit:" + unit.UnitType] = "tech:" + techId;
+            layout.AbilityDisplayPlace = MalcoPreferenceValues.AbilityPlaceUnit;
+            return UnitOverlayRules.OnUnit(
                 snapshot,
                 snapshot.UnitSpatialStates.Single(),
-                HudDisplayPreferences.FromLayout(layout));
+                HudDisplayPreferences.FromLayout(HudLayoutSnapshot.FromLayout(layout))).IsReady(0);
         }
 
-        private static BwrApiRuntimeSnapshot Map(
-            BwrApiSemanticUnitV1 unit,
-            BwrApiSemanticUnitCountV1[] counts = null)
-        {
-            var source = (BwrApiSemanticSnapshotV1)typeof(BwrApiSemanticSnapshotV1)
-                .GetConstructors(BindingFlags.NonPublic | BindingFlags.Instance)
-                .Single()
-                .Invoke(new object[]
-                {
-                    "test",
-                    "ability-readiness",
-                    1UL,
-                    10U,
-                    BwrApiSemanticSnapshotStatus.Complete,
-                    new BwrApiSemanticSessionV1(true, null, null, false),
-                    (byte?)0,
-                    null,
-                    new[] { new BwrApiSemanticPlayerV1(0, 1, null, null, null, null, null, null) },
-                    counts ?? Array.Empty<BwrApiSemanticUnitCountV1>(),
-                    new[] { unit },
-                    Array.Empty<BwrApiSemanticQueuedOrderV1>(),
-                    Array.Empty<BwrApiSemanticUpgradeV1>(),
-                    Array.Empty<BwrApiSemanticTechV1>(),
-                    true,
-                    string.Empty,
-                    null,
-                    null,
-                    null
-                });
-            return new BwrApiSemanticRuntimeMapper().Map(
-                new BwrApiFrameHeader(
-                    1,
-                    BwrApiDataState.Complete,
-                    BwrApiErrorKind.None,
-                    "ability-readiness",
-                    1,
-                    1,
-                    10),
-                source);
-        }
+        private static UpgradeState Researched(int tech) =>
+            new UpgradeState { Kind = TechTreeItemKind.Tech, Id = tech, Level = 1, MaxLevel = 1, IsComplete = true };
 
-        private static BwrApiSemanticUnitV1 SemanticUnit(
+        private static FrameUnit SemanticUnit(
             int unitId,
             int? energy,
             bool? completed = true,
@@ -204,45 +208,30 @@ namespace Malco.ContractTests
             bool? interruptible = true,
             bool? loaded = false,
             byte orderId = 3,
-            byte? secondaryOrderId = 0,
+            bool? cloaked = false,
             byte? lockdownTimer = 0,
             byte? maelstromTimer = 0,
             byte? stasisTimer = 0,
             byte? spiderMineCount = null,
             int hitPointsRaw = 25600)
         {
-            var constructor = typeof(BwrApiSemanticUnitV1)
-                .GetConstructors()
-                .OrderByDescending(item => item.GetParameters().Length)
-                .First();
-            var values = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase)
+            return new FrameUnit
             {
-                ["unitTag"] = "unit-" + unitId,
-                ["ownerId"] = (byte)0,
-                ["unitTypeId"] = (ushort)unitId,
-                ["hitPointsRaw"] = hitPointsRaw,
-                ["isCompleted"] = completed,
-                ["isHallucination"] = false,
-                ["energyRaw"] = energy.HasValue ? (object)(ushort)(energy.Value * 256) : null,
-                ["orderId"] = orderId,
-                ["secondaryOrderId"] = secondaryOrderId,
-                ["isPowered"] = powered,
-                ["isLoaded"] = loaded
-            };
-            var unit = (BwrApiSemanticUnitV1)constructor.Invoke(constructor.GetParameters()
-                .Select(parameter => values.TryGetValue(parameter.Name, out var value)
-                    ? value
-                    : parameter.ParameterType.IsValueType
-                        ? Activator.CreateInstance(parameter.ParameterType)
-                        : null)
-                .ToArray());
-            return unit with
-            {
-                IsInterruptible = interruptible,
+                Owner = 0,
+                UnitType = unitId,
+                HitPoints = hitPointsRaw,
+                Completed = completed,
+                Hallucination = false,
+                Energy = energy.HasValue ? energy.Value * 256 : (int?)null,
+                Order = orderId,
+                Cloaked = cloaked,
+                Powered = powered,
+                Loaded = loaded,
+                Interruptible = interruptible,
                 LockdownTimer = lockdownTimer,
                 MaelstromTimer = maelstromTimer,
                 StasisTimer = stasisTimer,
-                SpiderMineCount = spiderMineCount
+                SpiderMines = spiderMineCount
             };
         }
 
@@ -251,22 +240,21 @@ namespace Malco.ContractTests
             IEnumerable<UpgradeState> upgrades = null)
         {
             return new GameSnapshot(
-                DateTime.UtcNow,
                 true,
                 Race.Terran,
                 0,
                 0,
                 0,
-                0,
-                0,
-                string.Empty,
                 Array.Empty<UnitCount>(),
                 Array.Empty<UnitCount>(),
                 Array.Empty<GasWorkerGroup>(),
                 Array.Empty<MineralWorkerGroup>(),
                 upgrades ?? Array.Empty<UpgradeState>(),
                 Array.Empty<UpgradeState>(),
-                new[] { unit });
+                new[] { unit })
+            {
+                TechEnergyCost = FrameFixtures.TechEnergyCost
+            };
         }
     }
 }

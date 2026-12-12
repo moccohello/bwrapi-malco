@@ -2,14 +2,14 @@ namespace Malco.Models
 {
     internal sealed class GasWorkerGroup
     {
-        public StableIdentity GasIdentity { get; init; }
+        public ulong GasId { get; set; }
 
-        public int UnitId { get; init; }
+        public int UnitId { get; set; }
 
-        public int MapX { get; init; }
+        public int MapX { get; set; }
 
-        public int MapY { get; init; }
+        public int MapY { get; set; }
 
-        public int WorkerCount { get; init; }
+        public int WorkerCount { get; set; }
     }
 }

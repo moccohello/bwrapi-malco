@@ -1,61 +1,30 @@
-using System;
 using System.Collections.Generic;
-using System.Linq;
 using Malco.Models;
 
 namespace Malco.Data
 {
     internal static class OwnedTechnologyRacePolicy
     {
-        internal static IReadOnlyList<Race> Resolve(
-            Race primaryRace,
-            IEnumerable<UnitCount> unitCounts,
-            IEnumerable<UnitCount> buildingCounts)
+        private static readonly Race[] OtherRaceOrder = { Race.Zerg, Race.Protoss, Race.Terran };
+
+        internal static int Bit(Race race) => 1 << (int)race;
+
+        internal static void Resolve(Race primaryRace, int ownedRaces, List<Race> races)
         {
-            var races = new List<Race>();
+            races.Clear();
             AddRace(races, primaryRace);
-
-            foreach (var unit in unitCounts ?? Enumerable.Empty<UnitCount>())
+            foreach (var race in OtherRaceOrder)
             {
-                if (unit != null && unit.Count > 0)
-                {
-                    AddRace(races, BwapiBroodWarTables.GetWorkerRace(unit.UnitId));
-                }
-            }
-
-            foreach (var building in buildingCounts ?? Enumerable.Empty<UnitCount>())
-            {
-                if (building != null && building.Count > 0)
-                {
-                    AddRace(races, BuildingRace(building.UnitId));
-                }
+                if ((ownedRaces & Bit(race)) != 0) AddRace(races, race);
             }
 
             if (races.Count == 0)
             {
                 races.Add(Race.Unknown);
             }
-            return races;
         }
 
-        private static Race BuildingRace(int unitId)
-        {
-            if (unitId >= 106 && unitId <= 129)
-            {
-                return Race.Terran;
-            }
-            if (unitId >= 130 && unitId <= 153)
-            {
-                return Race.Zerg;
-            }
-            if (unitId >= 154 && unitId <= 175)
-            {
-                return Race.Protoss;
-            }
-            return Race.Unknown;
-        }
-
-        private static void AddRace(ICollection<Race> races, Race race)
+        private static void AddRace(List<Race> races, Race race)
         {
             if ((race == Race.Terran || race == Race.Zerg || race == Race.Protoss) &&
                 !races.Contains(race))

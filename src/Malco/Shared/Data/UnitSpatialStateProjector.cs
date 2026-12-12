@@ -1,231 +1,113 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using Malco.Models;
 
 namespace Malco.Data
 {
     internal sealed class UnitSpatialStateProjector
     {
-        private readonly Dictionary<string, CargoAssignment> _cargoAssignments =
-            new Dictionary<string, CargoAssignment>(StringComparer.Ordinal);
+        private static readonly Comparison<CargoUnitCount> ByUnitId =
+            (left, right) => left.UnitId.CompareTo(right.UnitId);
 
-        public void ResetSessionState()
-        {
-            _cargoAssignments.Clear();
-        }
+        private readonly List<FrameUnit> _passengers = new List<FrameUnit>();
+        private readonly List<CargoUnitCount> _cargo = new List<CargoUnitCount>();
 
-        public List<UnitSpatialState> Build(
-            IReadOnlyCollection<BwrApiRuntimeUnit> localUnits,
-            IReadOnlyDictionary<int, int> completedUnitCounts)
+        public UnitEffectScratch Scratch { get; } = new UnitEffectScratch();
+
+        public void Build(
+            List<FrameUnit> localUnits,
+            int? nuclearMissiles,
+            List<UnitSpatialState> output)
         {
-            var units = localUnits ?? Array.Empty<BwrApiRuntimeUnit>();
-            var liveTransportTags = units
-                .Where(unit =>
-                    unit != null &&
-                    unit.HitPointsRaw > 0 &&
-                    IsTransportUnit(unit.UnitId) &&
-                    !string.IsNullOrWhiteSpace(unit.UnitTag))
-                .Select(unit => unit.UnitTag)
-                .ToHashSet(StringComparer.Ordinal);
-            foreach (var unit in units.Where(unit =>
-                         unit != null &&
-                         !string.IsNullOrWhiteSpace(unit.UnitTag)))
+            var units = localUnits;
+            Scratch.Reset();
+            output.Clear();
+            _passengers.Clear();
+            for (var index = 0; index < units.Count; index++)
             {
-                if (unit.HitPointsRaw <= 0 ||
-                    unit.IsHallucination ||
-                    unit.IsLoaded == false)
-                {
-                    _cargoAssignments.Remove(unit.UnitTag);
-                    continue;
-                }
-
-                if (unit.IsLoaded == true &&
-                    !string.IsNullOrWhiteSpace(unit.TransportUnitTag) &&
-                    liveTransportTags.Contains(unit.TransportUnitTag))
-                {
-                    _cargoAssignments[unit.UnitTag] = new CargoAssignment
-                    {
-                        PassengerUnitTag = unit.UnitTag,
-                        TransportUnitTag = unit.TransportUnitTag,
-                        UnitId = unit.UnitId,
-                        Name = unit.Name,
-                        IconKey = unit.IconKey
-                    };
-                }
+                if (units[index].Transport != 0) _passengers.Add(units[index]);
             }
 
-            foreach (var passengerTag in _cargoAssignments
-                         .Where(pair =>
-                             !liveTransportTags.Contains(pair.Value.TransportUnitTag))
-                         .Select(pair => pair.Key)
-                         .ToList())
+            for (var index = 0; index < units.Count; index++)
             {
-                _cargoAssignments.Remove(passengerTag);
-            }
+                var unit = units[index];
+                if (unit.Hallucination == true || unit.PositionUnknown || unit.Transport != 0) continue;
 
-            ReconcileCargoAssignments(units, completedUnitCounts);
-
-            var cargoByTransport = _cargoAssignments.Values
-                .GroupBy(unit => unit.TransportUnitTag, StringComparer.Ordinal)
-                .ToDictionary(
-                    group => group.Key,
-                    group => group
-                        .GroupBy(unit => new { unit.UnitId, unit.Name, unit.IconKey })
-                        .Select(cargo => new CargoUnitCount
-                        {
-                            UnitId = cargo.Key.UnitId,
-                            Name = cargo.Key.Name,
-                            IconKey = cargo.Key.IconKey,
-                            Count = cargo.Count()
-                        })
-                        .OrderBy(cargo => cargo.UnitId)
-                        .ToList(),
-                    StringComparer.Ordinal);
-
-            var result = new List<UnitSpatialState>();
-            foreach (var unit in units.Where(unit =>
-                         !unit.IsHallucination &&
-                         string.IsNullOrWhiteSpace(unit.TransportUnitTag)))
-            {
-                List<CargoUnitCount> cargo = null;
-                if (IsTransportUnit(unit.UnitId))
+                _cargo.Clear();
+                if (IsTransportUnit(unit.UnitType) && _passengers.Count > 0)
                 {
-                    cargoByTransport.TryGetValue(
-                        unit.UnitTag ?? string.Empty,
-                        out cargo);
+                    FillCargo(unit.Id);
                 }
 
-                var spellcaster = AbilityCatalog.Find(unit.UnitId) != null;
-                var larvaProducer = unit.UnitId == 131 || unit.UnitId == 132 || unit.UnitId == 133;
-                var morphContainer = (unit.UnitId == 36 || unit.UnitId == 59) &&
-                    unit.HitPointsRaw > 0 && unit.IsLoaded != true;
-                if (!spellcaster && !larvaProducer && !morphContainer && (cargo == null || cargo.Count == 0))
+                var spellcaster = AbilityCatalog.Find(unit.UnitType) != null;
+                var larvaProducer = unit.IsLarvaProducer;
+                var morphContainer = unit.IsMorphContainer && unit.HitPoints > 0 && unit.Loaded != true;
+                if (!spellcaster && !larvaProducer && !morphContainer && _cargo.Count == 0)
                 {
                     continue;
                 }
 
-                Tuple<int, int> position = RuntimeUnitCoordinates.Resolve(unit);
-                result.Add(new UnitSpatialState
-                {
-                    UnitTag = unit.UnitTag ?? string.Empty,
-                    UnitId = unit.UnitId,
-                    Name = unit.Name,
-                    IconKey = unit.IconKey,
-                    MapX = position.Item1,
-                    MapY = position.Item2,
-                    HitPointsRaw = unit.HitPointsRaw,
-                    Energy = unit.EnergyRaw.HasValue
-                        ? unit.EnergyRaw.Value / 256
-                        : (int?)null,
-                    IsBuilding = unit.IsBuilding,
-                    IsCompleted = unit.IsCompletedObservation,
-                    IsPowered = unit.IsPowered,
-                    IsInterruptible = unit.IsInterruptible,
-                    LockdownTimer = unit.LockdownTimer,
-                    MaelstromTimer = unit.MaelstromTimer,
-                    StasisTimer = unit.StasisTimer,
-                    IsLoaded = unit.IsLoaded,
-                    OrderId = unit.OrderId,
-                    SecondaryOrderId = unit.SecondaryOrderId,
-                    SpiderMineCount = unit.SpiderMineCount,
-                    LarvaRemainingFrames = unit.LarvaRemainingFrames,
-                    ConnectedLarvaCount = unit.ConnectedLarvaCount,
-                    MorphTargetUnitId = unit.MorphTargetUnitId,
-                    CompletedNuclearMissileCount = GetCompletedUnitCount(
-                        completedUnitCounts,
-                        AbilityCatalog.TerranNuclearMissileUnitId),
-                    Cargo = cargo ?? new List<CargoUnitCount>()
-                });
-            }
-
-            return result;
-        }
-
-        private void ReconcileCargoAssignments(
-            IEnumerable<BwrApiRuntimeUnit> units,
-            IReadOnlyDictionary<int, int> completedUnitCounts)
-        {
-            if (completedUnitCounts == null || completedUnitCounts.Count == 0)
-            {
-                return;
-            }
-
-            var observedUnitTags = (units ?? Enumerable.Empty<BwrApiRuntimeUnit>())
-                .Where(unit =>
-                    unit != null &&
-                    unit.HitPointsRaw > 0 &&
-                    unit.IsCompleted &&
-                    !unit.IsHallucination &&
-                    !string.IsNullOrWhiteSpace(unit.UnitTag))
-                .Select(unit => unit.UnitTag)
-                .ToHashSet(StringComparer.Ordinal);
-            var observedCounts = (units ?? Enumerable.Empty<BwrApiRuntimeUnit>())
-                .Where(unit =>
-                    unit != null &&
-                    unit.HitPointsRaw > 0 &&
-                    unit.IsCompleted &&
-                    !unit.IsHallucination &&
-                    !string.IsNullOrWhiteSpace(unit.UnitTag))
-                .GroupBy(unit => unit.UnitId)
-                .ToDictionary(
-                    group => group.Key,
-                    group => group.Select(unit => unit.UnitTag).Distinct().Count());
-            foreach (var assignmentsByType in _cargoAssignments.Values
-                         .Where(assignment =>
-                             !observedUnitTags.Contains(assignment.PassengerUnitTag))
-                         .GroupBy(assignment => assignment.UnitId)
-                         .ToList())
-            {
-                int authoritativeTotal;
-                if (!completedUnitCounts.TryGetValue(
-                        assignmentsByType.Key,
-                        out authoritativeTotal))
-                {
-                    continue;
-                }
-
-                int observedCount;
-                observedCounts.TryGetValue(
-                    assignmentsByType.Key,
-                    out observedCount);
-                var excess =
-                    observedCount +
-                    assignmentsByType.Count() -
-                    Math.Max(0, authoritativeTotal);
-                foreach (var assignment in assignmentsByType
-                             .OrderBy(
-                                 item => item.PassengerUnitTag,
-                                 StringComparer.Ordinal)
-                             .Take(Math.Max(0, excess)))
-                {
-                    _cargoAssignments.Remove(assignment.PassengerUnitTag);
-                }
+                var state = Scratch.States.Next();
+                state.Reset();
+                state.Handle = unit.Id;
+                state.Entity = unit.Id;
+                state.UnitId = unit.UnitType;
+                state.MapX = unit.X;
+                state.MapY = unit.Y;
+                state.HitPointsRaw = unit.HitPoints;
+                state.Energy = unit.Energy / 256;
+                state.ShownEnergy = (unit.Energy + 255) / 256;
+                state.IsBuilding = unit.IsBuilding;
+                state.IsCompleted = unit.Completed;
+                state.IsPowered = unit.Powered;
+                state.IsInterruptible = unit.Interruptible;
+                state.LockdownTimer = unit.LockdownTimer;
+                state.MaelstromTimer = unit.MaelstromTimer;
+                state.StasisTimer = unit.StasisTimer;
+                state.IsLoaded = unit.Loaded;
+                state.OrderId = unit.Order;
+                state.IsCloaked = unit.Cloaked;
+                state.SpiderMineCount = unit.SpiderMines;
+                state.LarvaRemainingFrames = unit.LarvaRemainingFrames;
+                state.ConnectedLarvaCount = unit.ConnectedLarvaCount;
+                state.MorphTargetUnitId = unit.MorphTarget;
+                state.CompletedNuclearMissileCount = nuclearMissiles;
+                state.Cargo.AddRange(_cargo);
+                output.Add(state);
             }
         }
 
-        private static int? GetCompletedUnitCount(
-            IReadOnlyDictionary<int, int> completedUnitCounts,
-            int unitId)
+        private void FillCargo(ulong transport)
         {
-            int count;
-            return completedUnitCounts != null && completedUnitCounts.TryGetValue(unitId, out count)
-                ? count
-                : (int?)null;
+            foreach (var passenger in _passengers)
+            {
+                if (passenger.Transport != transport) continue;
+
+                CargoUnitCount entry = null;
+                for (var index = 0; index < _cargo.Count; index++)
+                {
+                    if (_cargo[index].UnitId != passenger.UnitType) continue;
+                    entry = _cargo[index];
+                    break;
+                }
+
+                if (entry == null)
+                {
+                    entry = Scratch.Cargo.Next();
+                    entry.UnitId = passenger.UnitType;
+                    entry.Count = 0;
+                    _cargo.Add(entry);
+                }
+
+                entry.Count++;
+            }
+
+            _cargo.Sort(ByUnitId);
         }
 
         private static bool IsTransportUnit(int unitId)
         {
-            return unitId == 11 || unitId == 42 || unitId == 69;
-        }
-
-        private sealed class CargoAssignment
-        {
-            public string PassengerUnitTag { get; set; }
-            public string TransportUnitTag { get; set; }
-            public int UnitId { get; set; }
-            public string Name { get; set; }
-            public string IconKey { get; set; }
+            return unitId is UnitIds.Dropship or UnitIds.Overlord or UnitIds.Shuttle;
         }
     }
 }

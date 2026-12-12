@@ -1,82 +1,57 @@
 using System.Collections.Generic;
-using System.Linq;
+using System.Runtime.InteropServices;
 
 namespace Malco.Data
 {
-    internal sealed class WorkerResourceAssignmentTracker<TKey>
+    internal sealed class WorkerResourceAssignmentTracker
     {
-        private sealed class Assignment
+        internal struct Assignment
         {
-            public string ResourceKey { get; set; }
-            public long LastObservedTicks { get; set; }
+            public ulong Resource;
+            public int LastObservedFrame;
         }
 
-        private readonly Dictionary<TKey, Assignment> _assignments;
+        private readonly Dictionary<ulong, Assignment> _assignments = new Dictionary<ulong, Assignment>();
 
-        public WorkerResourceAssignmentTracker(IEqualityComparer<TKey> comparer = null)
+        public bool TryGet(ulong worker, out ulong resource)
         {
-            _assignments = new Dictionary<TKey, Assignment>(comparer ?? EqualityComparer<TKey>.Default);
-        }
-
-        public bool TryGet(TKey workerKey, out string resourceKey)
-        {
-            long ignoredObservedTicks;
-            return TryGet(workerKey, out resourceKey, out ignoredObservedTicks);
-        }
-
-        public bool TryGet(TKey workerKey, out string resourceKey, out long lastObservedTicks)
-        {
-            Assignment assignment;
-            if (_assignments.TryGetValue(workerKey, out assignment))
+            if (_assignments.TryGetValue(worker, out var assignment))
             {
-                resourceKey = assignment.ResourceKey;
-                lastObservedTicks = assignment.LastObservedTicks;
+                resource = assignment.Resource;
                 return true;
             }
 
-            resourceKey = null;
-            lastObservedTicks = 0;
+            resource = 0;
             return false;
         }
 
-        public void Set(TKey workerKey, string resourceKey, long observedTicks)
+        public void Set(ulong worker, ulong resource, int observedFrame)
         {
-            _assignments[workerKey] = new Assignment
-            {
-                ResourceKey = resourceKey,
-                LastObservedTicks = observedTicks
-            };
+            ref var assignment = ref CollectionsMarshal.GetValueRefOrAddDefault(_assignments, worker, out _);
+            assignment.Resource = resource;
+            assignment.LastObservedFrame = observedFrame;
         }
 
-        public void Remove(TKey workerKey) => _assignments.Remove(workerKey);
+        public void Remove(ulong worker) => _assignments.Remove(worker);
         public void Clear() => _assignments.Clear();
 
-        public IReadOnlyCollection<TKey> SnapshotWorkerKeys()
+        public void PruneMissing(HashSet<ulong> observedWorkers, int observedFrame, int retentionFrames)
         {
-            return _assignments.Keys.ToArray();
-        }
-
-        public void PruneMissing(ISet<TKey> observedWorkerKeys, long observedTicks, long retentionTicks)
-        {
-            foreach (var workerKey in _assignments.Keys.ToList())
+            foreach (var pair in _assignments)
             {
-                Assignment assignment;
-                if (observedWorkerKeys.Contains(workerKey) ||
-                    !_assignments.TryGetValue(workerKey, out assignment))
-                {
-                    continue;
-                }
+                if (observedWorkers.Contains(pair.Key)) continue;
 
-                var age = observedTicks >= assignment.LastObservedTicks
-                    ? observedTicks - assignment.LastObservedTicks
-                    : long.MaxValue;
-                if (age > retentionTicks)
+                var age = observedFrame >= pair.Value.LastObservedFrame
+                    ? observedFrame - pair.Value.LastObservedFrame
+                    : int.MaxValue;
+                if (age > retentionFrames)
                 {
-                    _assignments.Remove(workerKey);
+                    // Removing the current entry does not invalidate the enumerator.
+                    _assignments.Remove(pair.Key);
                 }
             }
         }
 
-        public IEnumerable<string> ResourceKeys => _assignments.Values.Select(value => value.ResourceKey);
+        public Dictionary<ulong, Assignment>.ValueCollection Assignments => _assignments.Values;
     }
 }

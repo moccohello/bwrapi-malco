@@ -17,16 +17,13 @@ namespace Malco
 
     internal sealed class TechTreeRaceCatalog
     {
-        public TechTreeRaceCatalog(Race race, string name, IEnumerable<TechTreeBranch> branches)
+        public TechTreeRaceCatalog(Race race, IEnumerable<TechTreeBranch> branches)
         {
             Race = race;
-            Name = name;
             Branches = branches.ToList();
         }
 
         public Race Race { get; private set; }
-
-        public string Name { get; private set; }
 
         public List<TechTreeBranch> Branches { get; private set; }
     }
@@ -56,8 +53,6 @@ namespace Malco
 
         public string Name { get; private set; }
 
-        public string IconKey { get; private set; }
-
         public int UnitId { get; private set; }
 
         public int UpgradeIndex { get; private set; }
@@ -69,63 +64,43 @@ namespace Malco
             get { return Kind == TechTreeItemKind.Upgrade || Kind == TechTreeItemKind.Tech; }
         }
 
-        public bool SupportsCompletionAlert
-        {
-            get { return Kind == TechTreeItemKind.Upgrade || Kind == TechTreeItemKind.Tech; }
-        }
-
         public UnitCount ToUnitCount()
         {
             return new UnitCount
             {
                 UnitId = UnitId,
-                Name = Name,
-                IconKey = IconKey,
-                Count = 1,
-                IsBuilding = Kind == TechTreeItemKind.Building
+                Count = 1
             };
         }
 
-        public UpgradeState ToUpgradeState()
+        public UpgradeState ToUpgradeState(int maxLevel)
         {
-            if (Kind == TechTreeItemKind.Tech)
-            {
-                return new UpgradeState
-                {
-                    StateKey = Key,
-                    Name = "Tech " + BwapiBroodWarTables.GetTechTypeName(TechIndex)
-                };
-            }
-
             return new UpgradeState
             {
-                StateKey = Key,
-                Name = "Upgrade " + BwapiBroodWarTables.GetUpgradeTypeName(UpgradeIndex)
+                Kind = Kind,
+                Id = Kind == TechTreeItemKind.Tech ? TechIndex : UpgradeIndex,
+                MaxLevel = Kind == TechTreeItemKind.Tech ? 1 : maxLevel
             };
         }
 
         public static TechTreeItem Building(int unitId)
         {
-            var info = BwapiBroodWarTables.GetUnitTypeInfo(unitId);
             return new TechTreeItem
             {
                 Kind = TechTreeItemKind.Building,
                 Key = BuildingKey(unitId),
-                Name = info.Name,
-                IconKey = info.IconKey,
+                Name = BwapiBroodWarTables.GetUnitName(unitId),
                 UnitId = unitId
             };
         }
 
         public static TechTreeItem Unit(int unitId)
         {
-            var info = BwapiBroodWarTables.GetUnitTypeInfo(unitId);
             return new TechTreeItem
             {
                 Kind = TechTreeItemKind.Unit,
                 Key = UnitKey(unitId),
-                Name = info.Name,
-                IconKey = info.IconKey,
+                Name = BwapiBroodWarTables.GetUnitName(unitId),
                 UnitId = unitId
             };
         }
@@ -197,7 +172,7 @@ namespace Malco
             {
                 {
                     Race.Terran,
-                    new[] { 0, 1, 2, 3, 5, 7, 8, 9, 11, 12, 13, 30, 32, 34, 58 }
+                    new[] { 0, 1, 2, 3, 5, 7, 8, 9, 11, 12, 13, 32, 34, 58 }
                 },
                 {
                     Race.Zerg,
@@ -209,11 +184,13 @@ namespace Malco
                 }
             };
 
+        private static readonly HashSet<int> AnyRaceDisplayUnitIds =
+            new HashSet<int>(DisplayUnitIds.Values.SelectMany(unitIds => unitIds));
+
         private static readonly List<TechTreeRaceCatalog> Catalogs = new List<TechTreeRaceCatalog>
         {
             new TechTreeRaceCatalog(
                 Race.Terran,
-                "Terran",
                 new[]
                 {
                     Branch(106, Unit(7)),
@@ -226,7 +203,7 @@ namespace Malco
                     Branch(112, Tech("Stim_Packs"), Upgrade("U_238_Shells"), Tech("Restoration"), Tech("Optical_Flare"), Upgrade("Caduceus_Reactor")),
                     Branch(122, Upgrade("Terran_Infantry_Weapons"), Upgrade("Terran_Infantry_Armor")),
                     Branch(124),
-                    Branch(113, Unit(2), Unit(5), Unit(30), Unit(3)),
+                    Branch(113, Unit(2), Unit(5), Unit(3)),
                     Branch(120, Tech("Spider_Mines"), Tech("Tank_Siege_Mode"), Upgrade("Ion_Thrusters")),
                     Branch(123, Upgrade("Terran_Vehicle_Weapons"), Upgrade("Terran_Vehicle_Plating"), Upgrade("Terran_Ship_Weapons"), Upgrade("Terran_Ship_Plating"), Upgrade("Charon_Boosters")),
                     Branch(114, Unit(8), Unit(11), Unit(9), Unit(12), Unit(58)),
@@ -237,7 +214,6 @@ namespace Malco
                 }),
             new TechTreeRaceCatalog(
                 Race.Zerg,
-                "Zerg",
                 new[]
                 {
                     Branch(131, Unit(41), Unit(42), Upgrade("Ventral_Sacs"), Upgrade("Antennae"), Upgrade("Pneumatized_Carapace")),
@@ -260,7 +236,6 @@ namespace Malco
                 }),
             new TechTreeRaceCatalog(
                 Race.Protoss,
-                "Protoss",
                 new[]
                 {
                     Branch(154, Unit(64)),
@@ -271,7 +246,7 @@ namespace Malco
                     Branch(162),
                     Branch(164, Upgrade("Singularity_Charge"), Upgrade("Protoss_Air_Weapons"), Upgrade("Protoss_Air_Armor")),
                     Branch(163, Upgrade("Leg_Enhancements")),
-                    Branch(165, Tech("Psionic_Storm"), Tech("Hallucination"), Upgrade("Khaydarin_Amulet"), Tech("Mind_Control"), Tech("Maelstrom"), Upgrade("Argus_Talisman")),
+                    Branch(165, Unit(68), Unit(63), Tech("Psionic_Storm"), Tech("Hallucination"), Upgrade("Khaydarin_Amulet"), Tech("Mind_Control"), Tech("Maelstrom"), Upgrade("Argus_Talisman")),
                     Branch(155, Unit(83), Unit(69), Unit(84)),
                     Branch(171, Upgrade("Scarab_Damage"), Upgrade("Reaver_Capacity"), Upgrade("Gravitic_Drive")),
                     Branch(159, Upgrade("Sensor_Array"), Upgrade("Gravitic_Boosters")),
@@ -281,11 +256,6 @@ namespace Malco
                     Branch(172)
                 })
         };
-
-        public static IEnumerable<TechTreeRaceCatalog> All
-        {
-            get { return Catalogs; }
-        }
 
         public static TechTreeRaceCatalog GetRaceCatalog(Race race)
         {
@@ -302,6 +272,8 @@ namespace Malco
 
             return unitIds.Select(Unit);
         }
+
+        public static bool IsDisplayUnit(int unitId) => AnyRaceDisplayUnitIds.Contains(unitId);
 
         public static int GetDisplayOrder(Race race, string key)
         {
