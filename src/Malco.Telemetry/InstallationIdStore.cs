@@ -17,11 +17,8 @@ namespace Malco.Telemetry
         {
             try
             {
-                if (File.Exists(_path))
-                {
-                    var existing = File.ReadAllText(_path, Encoding.UTF8).Trim();
-                    if (TryNormalizeUuidV4(existing, out var canonical)) return canonical;
-                }
+                var exists = File.Exists(_path);
+                if (exists && TryRead(out var canonical)) return canonical;
 
                 var created = Guid.NewGuid();
                 var temporaryPath = _path + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -30,7 +27,14 @@ namespace Malco.Telemetry
                 try
                 {
                     File.WriteAllText(temporaryPath, created.ToString("D") + Environment.NewLine, new UTF8Encoding(false));
-                    File.Move(temporaryPath, _path, true);
+                    try
+                    {
+                        File.Move(temporaryPath, _path, exists);
+                    }
+                    catch (IOException) when (!exists && TryRead(out var winner))
+                    {
+                        return winner;
+                    }
                     return created.ToString("D");
                 }
                 finally
@@ -41,6 +45,19 @@ namespace Malco.Telemetry
             catch
             {
                 return null;
+            }
+        }
+
+        private bool TryRead(out string canonical)
+        {
+            canonical = null;
+            try
+            {
+                return TryNormalizeUuidV4(File.ReadAllText(_path, Encoding.UTF8).Trim(), out canonical);
+            }
+            catch (IOException)
+            {
+                return false;
             }
         }
 
@@ -64,7 +81,6 @@ namespace Malco.Telemetry
             }
             catch
             {
-                // A stale temporary file does not affect telemetry correctness.
             }
         }
     }

@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text;
 using System.Text.Json;
 using System.Threading;
 
@@ -10,7 +9,6 @@ namespace Malco.Telemetry
 {
     internal sealed class AtomicTelemetryQueue
     {
-        private static readonly JsonSerializerOptions JsonOptions = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
         private readonly string _path;
         private readonly TelemetryPolicy _policy;
 
@@ -20,17 +18,12 @@ namespace Malco.Telemetry
             _policy = policy ?? throw new ArgumentNullException(nameof(policy));
         }
 
-        public void Append(IEnumerable<TelemetryEvent> incoming)
+        public bool Append(IEnumerable<TelemetryEvent> incoming)
         {
-            WithMutex(() =>
+            return WithMutex(() =>
             {
-                var events = ReadUnsafe();
-                foreach (var item in incoming ?? Enumerable.Empty<TelemetryEvent>())
-                {
-                    if (item == null) continue;
-                    var eventBytes = JsonSerializer.SerializeToUtf8Bytes(item);
-                    if (eventBytes.Length <= _policy.MaxEventBytes) events.Add(item);
-                }
+                var events = ReadUnsafe(_path);
+                AddBounded(events, incoming);
                 Trim(events);
                 WriteUnsafe(events);
             });
@@ -40,40 +33,64 @@ namespace Malco.Telemetry
         {
             if (maximumEvents <= 0) return Array.Empty<TelemetryEvent>();
             var result = Array.Empty<TelemetryEvent>();
-            WithMutex(() => result = ReadUnsafe().Take(Math.Min(maximumEvents, _policy.MaxBatchEvents)).ToArray());
+            WithMutex(() => result = ReadUnsafe(_path).Take(Math.Min(maximumEvents, _policy.MaxBatchEvents)).ToArray());
             return result;
         }
 
-        public void RemoveById(IEnumerable<string> ids)
+        public bool RemoveById(IEnumerable<string> ids)
         {
             var set = new HashSet<string>(ids ?? Enumerable.Empty<string>(), StringComparer.Ordinal);
-            if (set.Count == 0) return;
-            WithMutex(() =>
+            if (set.Count == 0) return true;
+            return WithMutex(() =>
             {
-                var events = ReadUnsafe();
-                events.RemoveAll(item => item != null && set.Contains(item.EventId));
+                var events = ReadUnsafe(_path);
+                events.RemoveAll(item => set.Contains(item.EventId));
                 WriteUnsafe(events);
             });
         }
 
-        private List<TelemetryEvent> ReadUnsafe()
+        private void AddBounded(List<TelemetryEvent> events, IEnumerable<TelemetryEvent> incoming)
         {
+            foreach (var item in incoming ?? Enumerable.Empty<TelemetryEvent>())
+            {
+                if (item != null && item.Json.Length <= _policy.MaxEventBytes) events.Add(item);
+            }
+        }
+
+        private List<TelemetryEvent> ReadUnsafe(string path)
+        {
+            var events = new List<TelemetryEvent>();
             try
             {
-                if (!File.Exists(_path)) return new List<TelemetryEvent>();
-                if (new FileInfo(_path).Length > _policy.MaxQueueBytes) return new List<TelemetryEvent>();
-                return JsonSerializer.Deserialize<List<TelemetryEvent>>(File.ReadAllText(_path), JsonOptions) ?? new List<TelemetryEvent>();
+                if (!File.Exists(path) || new FileInfo(path).Length > _policy.MaxQueueBytes) return events;
+                using (var document = JsonDocument.Parse(File.ReadAllBytes(path)))
+                {
+                    if (document.RootElement.ValueKind != JsonValueKind.Array) return events;
+                    foreach (var element in document.RootElement.EnumerateArray())
+                    {
+                        if (TelemetryEvent.TryFromElement(element, out var item) && item.Json.Length <= _policy.MaxEventBytes)
+                            events.Add(item);
+                    }
+                }
             }
             catch
             {
-                return new List<TelemetryEvent>();
+                events.Clear();
             }
+            return events;
         }
 
         private void Trim(List<TelemetryEvent> events)
         {
-            while (events.Count > _policy.MaxPendingEvents) events.RemoveAt(0);
-            while (events.Count > 0 && JsonSerializer.SerializeToUtf8Bytes(events).Length > _policy.MaxQueueBytes) events.RemoveAt(0);
+            long bytes = 2 + Math.Max(0, events.Count - 1);
+            foreach (var item in events) bytes += item.Json.Length;
+            var drop = 0;
+            while (drop < events.Count && (events.Count - drop > _policy.MaxPendingEvents || bytes > _policy.MaxQueueBytes))
+            {
+                bytes -= events[drop].Json.Length + 1;
+                drop++;
+            }
+            if (drop != 0) events.RemoveRange(0, drop);
         }
 
         private void WriteUnsafe(List<TelemetryEvent> events)
@@ -85,13 +102,18 @@ namespace Malco.Telemetry
             }
             var directory = Path.GetDirectoryName(_path);
             if (!string.IsNullOrWhiteSpace(directory)) Directory.CreateDirectory(directory);
-            var bytes = JsonSerializer.SerializeToUtf8Bytes(events);
             var temporaryPath = _path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
                 using (var stream = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
                 {
-                    stream.Write(bytes, 0, bytes.Length);
+                    stream.WriteByte((byte)'[');
+                    for (var i = 0; i < events.Count; i++)
+                    {
+                        if (i != 0) stream.WriteByte((byte)',');
+                        stream.Write(events[i].Json, 0, events[i].Json.Length);
+                    }
+                    stream.WriteByte((byte)']');
                     stream.Flush(true);
                 }
                 File.Move(temporaryPath, _path, true);
@@ -102,7 +124,7 @@ namespace Malco.Telemetry
             }
         }
 
-        private void WithMutex(Action action)
+        private bool WithMutex(Action action)
         {
             try
             {
@@ -113,7 +135,9 @@ namespace Malco.Telemetry
                     {
                         try { acquired = mutex.WaitOne(_policy.MutexWaitMilliseconds); }
                         catch (AbandonedMutexException) { acquired = true; }
-                        if (acquired) action();
+                        if (!acquired) return false;
+                        action();
+                        return true;
                     }
                     finally
                     {
@@ -123,7 +147,7 @@ namespace Malco.Telemetry
             }
             catch
             {
-                // Telemetry storage must never affect the host application.
+                return false;
             }
         }
 
