@@ -2,29 +2,32 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
-    <UseWindowsForms>true</UseWindowsForms>
-    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <Platforms>x64</Platforms>
+    <PlatformTarget>x64</PlatformTarget>
     <RootNamespace>Malco.Launcher</RootNamespace>
     <AssemblyName>Malco.Launcher</AssemblyName>
-    <Version>1.0.11</Version>
-    <Platforms>x64</Platforms>
-    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
-    <PlatformTarget>x64</PlatformTarget>
-    <Prefer32Bit>false</Prefer32Bit>
-    <SelfContained>false</SelfContained>
-    <RuntimeFrameworkVersion>10.0.10</RuntimeFrameworkVersion>
-    <RollForward>LatestPatch</RollForward>
-    <PublishSingleFile>true</PublishSingleFile>
-    <PublishTrimmed>false</PublishTrimmed>
-    <!-- English uses the invariant resources; only Korean needs satellite assemblies. -->
-    <SatelliteResourceLanguages>ko</SatelliteResourceLanguages>
-    <Deterministic>true</Deterministic>
-    <DefaultItemExcludes>$(DefaultItemExcludes);bin\**;obj\**</DefaultItemExcludes>
-    <ImplicitUsings>disable</ImplicitUsings>
-    <Nullable>disable</Nullable>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>..\..\branding\malco.ico</ApplicationIcon>
+    <PublishAot>true</PublishAot>
+    <RuntimeFrameworkVersion>10.0.15</RuntimeFrameworkVersion>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <UseSystemResourceKeys>true</UseSystemResourceKeys>
+    <OptimizationPreference>Size</OptimizationPreference>
+    <StackTraceSupport>false</StackTraceSupport>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Deterministic>true</Deterministic>
+    <MalcoFeedUrl Condition="'$(MalcoFeedUrl)' == ''">https://update.horangmalco.com/feed/malco.json</MalcoFeedUrl>
+    <MalcoFeedPublicKey Condition="'$(MalcoFeedPublicKey)' == ''">MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEdLEPtoT6QSvMRWFtvEzVxl68xvYjh2tKPl357vYH1/VyqAmxK+D3cVtKZ1y0sG7elanTVO5GqFpvLLcX2am0Hw==</MalcoFeedPublicKey>
   </PropertyGroup>
   <ItemGroup>
-    <InternalsVisibleTo Include="Malco.ContractTests" />
+    <ProjectReference Include="..\Malco.Telemetry\Malco.Telemetry.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <AssemblyMetadata Include="MalcoFeedUrl" Value="$(MalcoFeedUrl)" />
+    <AssemblyMetadata Include="MalcoFeedPublicKey" Value="$(MalcoFeedPublicKey)" />
+    <InternalsVisibleTo Include="Malco.Launcher.Tests" />
   </ItemGroup>
 </Project>
