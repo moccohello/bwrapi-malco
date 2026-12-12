@@ -129,17 +129,6 @@ namespace Malco.ContractTests
         }
 
         [Fact]
-        public void OlderInstalledPolicyLimitsRequireReinstall()
-        {
-            using var built = System.Text.Json.JsonDocument.Parse(
-                "{\"maximum_payload_bytes\":33554432,\"maximum_envelope_bytes\":131072,\"feed_timeout_ms\":30000}");
-            using var older = System.Text.Json.JsonDocument.Parse(
-                "{\"maximum_payload_bytes\":13000000,\"maximum_envelope_bytes\":131072,\"feed_timeout_ms\":1}");
-            Assert.True(Malco.Updates.LauncherRefreshNotice.IsBelow(older.RootElement, built.RootElement));
-            Assert.False(Malco.Updates.LauncherRefreshNotice.IsBelow(built.RootElement, built.RootElement));
-        }
-
-        [Fact]
         public void SemanticKeyChangesOnlyWhenTheDisplayedSecondChanges()
         {
             string Key(int frames) => GameSnapshotSemanticKey.Build(SnapshotWith(new UnitSpatialState

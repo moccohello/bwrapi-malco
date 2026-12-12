@@ -5,24 +5,27 @@ using Malco.Bootstrap;
 using Malco.Configuration.Models;
 using Malco.Localization;
 using Malco.Shell.Control;
+using Malco.Updates;
 
 namespace Malco
 {
     internal static class Program
     {
         private const string SingleInstanceMutexName = @"Local\Malco.Desktop.SingleInstance.v1";
+        private const string FromLauncherArgument = "--from-launcher";
 
         [STAThread]
         private static int Main(string[] args)
         {
             InstalledLaunchAuthorization installedLayout = null;
             var installed = InstalledLaunchAuthorization.IsInstalledVersionLayout();
+            var fromLauncher = args.Length == 1 && string.Equals(args[0], FromLauncherArgument, StringComparison.Ordinal);
             StartupHandshakeReporter startupHandshake = null;
             if (args.Length == 1 && string.Equals(args[0], "--quit", StringComparison.Ordinal))
             {
                 return (int)MalcoControlProtocol.RequestQuit(SingleInstanceMutexName);
             }
-            if (installed)
+            if (installed && !fromLauncher)
             {
                 if ((args.Length != 2 && args.Length != 4) ||
                     !string.Equals(args[0], "--launch-token", StringComparison.Ordinal))
@@ -40,13 +43,14 @@ namespace Malco
                     return (int)MalcoControlExitCode.Usage;
                 }
             }
-            else if (args.Length != 0)
+            else if (!installed && args.Length != 0)
             {
                 return (int)MalcoControlExitCode.Usage;
             }
 
+            string handoffRoot = null;
             bool releaseCreated = true;
-            using (var releaseMutex = installed
+            using (var releaseMutex = installedLayout != null
                 ? new Mutex(true, installedLayout.ReleaseMutexName, out releaseCreated)
                 : null)
             {
@@ -59,25 +63,48 @@ namespace Malco
                         // A mutex collision alone does not prove that a healthy Malco
                         // primary or control server owns it. Do not report a verified
                         // successful launch when no primary handshake occurred.
-                        return (int)MalcoControlExitCode.Refused;
+                        return fromLauncher ? (int)MalcoControlExitCode.Success : (int)MalcoControlExitCode.Refused;
                     }
 
-                    var app = new System.Windows.Application
+                    if (installedLayout != null)
                     {
-                        ShutdownMode = ShutdownMode.OnExplicitShutdown
-                    };
-                    using (var bootstrapper = new OverlayBootstrapper(installedLayout))
-                    {
-                        var window = bootstrapper.CreateWindow();
-                        if (startupHandshake != null)
+                        var root = AppPaths.InstallDirectory;
+                        var next = LauncherHandoff.FindNextLauncher(root);
+                        if (next != null)
                         {
-                            startupHandshake.Attach(window);
+                            startupHandshake?.ReportNow();
+                            startupHandshake = null;
+                            if (LauncherHandoff.TryReplaceLauncher(
+                                    root,
+                                    next,
+                                    installedLayout.LauncherProcessId,
+                                    installedLayout.LauncherStartTimeUtcTicks))
+                            {
+                                handoffRoot = root;
+                            }
                         }
-                        app.MainWindow = window;
-                        app.Run(window);
+                    }
+
+                    if (handoffRoot == null)
+                    {
+                        var app = new System.Windows.Application
+                        {
+                            ShutdownMode = ShutdownMode.OnExplicitShutdown
+                        };
+                        using (var bootstrapper = new OverlayBootstrapper(installedLayout, installed))
+                        {
+                            var window = bootstrapper.CreateWindow();
+                            if (startupHandshake != null)
+                            {
+                                startupHandshake.Attach(window);
+                            }
+                            app.MainWindow = window;
+                            app.Run(window);
+                        }
                     }
                 }
             }
+            if (handoffRoot != null) LauncherHandoff.StartLauncher(handoffRoot);
             return (int)MalcoControlExitCode.Success;
         }
 

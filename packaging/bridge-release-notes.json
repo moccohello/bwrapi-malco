@@ -1,0 +1,5 @@
+{
+  "schema": "malco.release-notes.v1",
+  "ko": "Malco 1.0.12\n\n• 새 Malco로 넘어가기 위한 업데이트입니다. 설치가 끝나면 새 버전이 이어서 자동으로 설치됩니다.",
+  "en": "Malco 1.0.12\n\n• This update moves you to the new Malco. The new version installs automatically right after it."
+}

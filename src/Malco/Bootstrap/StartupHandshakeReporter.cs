@@ -89,6 +89,8 @@ namespace Malco.Bootstrap
             window.SourceInitialized += initialized;
         }
 
+        public void ReportNow() => WriteMarker();
+
         private void WriteMarker()
         {
             try

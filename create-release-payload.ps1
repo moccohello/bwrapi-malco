@@ -6,10 +6,14 @@ param(
     [Parameter(Mandatory)]
     [string]$BwrApiPackageDirectory,
 
-    # The launcher and its policy ride along so an update can refresh an
-    # older install root without running Setup again.
+    # The next launcher is named by address, length and SHA-256 (launcher/next-launcher.json),
+    # not carried: the release must fit the limits of every installed launcher.
     [Parameter(Mandatory)]
     [string]$LauncherExecutable,
+
+    [Parameter(Mandatory)]
+    [ValidatePattern('^https?://')]
+    [string]$LauncherUrl,
 
     [Parameter(Mandatory)]
     [ValidateLength(1, 128)]
@@ -261,10 +265,14 @@ try {
     }
     $launcherDestination = Join-Path $stagingRoot "launcher"
     New-Item -ItemType Directory -Path $launcherDestination -Force | Out-Null
-    Copy-Item -LiteralPath (Resolve-RequiredFile $LauncherExecutable "Malco launcher") `
-        -Destination (Join-Path $launcherDestination "Malco.Launcher.exe")
-    Copy-Item -LiteralPath (Resolve-RequiredFile (Join-Path $PSScriptRoot "packaging\launcher-policy.json") "Launcher policy") `
-        -Destination (Join-Path $launcherDestination "launcher-policy.json")
+    $nextLauncher = Resolve-RequiredFile $LauncherExecutable "Malco launcher"
+    $nextLauncherDescription = [ordered]@{
+        url = $LauncherUrl
+        length = (Get-Item -LiteralPath $nextLauncher).Length
+        sha256 = Get-Sha256 $nextLauncher
+    } | ConvertTo-Json
+    [IO.File]::WriteAllText((Join-Path $launcherDestination "next-launcher.json"), $nextLauncherDescription.Replace("`r`n", "`n") + "`n",
+        [Text.UTF8Encoding]::new($false))
     $licenseDestination = Join-Path $stagingRoot "LICENSE.txt"
     if (-not (Test-Path -LiteralPath $licenseDestination -PathType Leaf)) {
         Copy-Item -LiteralPath $licenseSource -Destination $licenseDestination

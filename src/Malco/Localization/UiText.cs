@@ -34,7 +34,6 @@ namespace Malco.Localization
             { "Program version", "프로그램 버전" },
             { "On", "켜짐" },
             { "Off", "꺼짐" },
-            { "A new Malco installer is required to keep receiving updates. Open the download page?", "업데이트를 계속 받으려면 Malco 설치 파일을 새로 설치해야 합니다. 다운로드 페이지를 열까요?" },
             { "Done", "완료" },
             { "Reset panel", "선택 초기화" },
             { "Move toolbar", "도구 모음 이동" },

@@ -32,6 +32,7 @@ namespace Malco.Bootstrap
     internal sealed class OverlayBootstrapper : IDisposable
     {
         private readonly InstalledLaunchAuthorization _installedLaunchAuthorization;
+        private readonly bool _installed;
         private HudOverlayWindow _window;
         private OverlayComposition _composition;
         private OverlayRuntimeSessionHost _runtimeHost;
@@ -45,9 +46,10 @@ namespace Malco.Bootstrap
         private readonly Stack<IDisposable> _constructionCleanup = new Stack<IDisposable>();
         private bool _disposed;
 
-        public OverlayBootstrapper(InstalledLaunchAuthorization installedLaunchAuthorization)
+        public OverlayBootstrapper(InstalledLaunchAuthorization installedLaunchAuthorization, bool installed)
         {
             _installedLaunchAuthorization = installedLaunchAuthorization;
+            _installed = installed;
         }
 
         public HudOverlayWindow CreateWindow()
@@ -63,7 +65,7 @@ namespace Malco.Bootstrap
             var settingsPersistence = new SettingsPersistenceSession(settingsController, layoutStore);
             Capture(settingsPersistence);
 
-            var telemetryClient = _installedLaunchAuthorization != null
+            var telemetryClient = _installed
                 ? TelemetryClient.TryCreate(
                     System.IO.Path.Combine(AppContext.BaseDirectory, "telemetry-policy.json"),
                     AppPaths.UserDataDirectory,
@@ -232,16 +234,6 @@ namespace Malco.Bootstrap
             window.Bind(_composition);
             requiredUpdateMonitor?.Start();
             controlServer.Start();
-            if (_installedLaunchAuthorization != null)
-            {
-                // Runs off the UI thread and only touches files after the
-                // launcher that started this process has exited.
-                LauncherRefreshNotice.RefreshIfLauncherOutdated(
-                    () => AppPaths.InstallDirectory,
-                    _installedLaunchAuthorization.LauncherProcessId,
-                    _installedLaunchAuthorization.LauncherStartTimeUtcTicks,
-                    window.Dispatcher);
-            }
             return window;
             }
             catch (Exception ex)
