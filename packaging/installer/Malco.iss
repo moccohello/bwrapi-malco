@@ -99,13 +99,43 @@ Type: files; Name: "{app}\.malco-install-root"
 Type: dirifempty; Name: "{app}"
 
 [Code]
-procedure CurStepChanged(CurStep: TSetupStep);
+// A game keeps the bwrapi.dll it loaded until it exits. Windows lets a loaded file be renamed but not replaced,
+// so a held file moves to the versions folder, where the launcher deletes it once it is free.
+procedure SetAsideHeldFiles(const Directory, Destination: String);
+var
+  Entry: TFindRec;
+  Path: String;
+  Target: String;
+  Index: Integer;
+begin
+  if not FindFirst(Directory + '\*', Entry) then
+    Exit;
+  try
+    repeat
+      Path := Directory + '\' + Entry.Name;
+      if (Entry.Name = '.') or (Entry.Name = '..') then
+      else if Entry.Attributes and FILE_ATTRIBUTE_DIRECTORY <> 0 then
+        SetAsideHeldFiles(Path, Destination)
+      else if not DeleteFile(Path) then
+      begin
+        Index := 0;
+        repeat
+          Index := Index + 1;
+          Target := Destination + '\' + Entry.Name + '.' + IntToStr(Index) + '.old';
+        until not FileExists(Target);
+        RenameFile(Path, Target);
+      end;
+    until not FindNext(Entry);
+  finally
+    FindClose(Entry);
+  end;
+end;
+
+procedure SaveInstallerLanguage();
 var
   LayoutPath: String;
   Language: String;
 begin
-  if CurStep <> ssPostInstall then
-    Exit;
   LayoutPath := ExpandConstant('{app}\data\hud-layout.json');
   if FileExists(LayoutPath) then
     Exit;
@@ -116,4 +146,12 @@ begin
   if not SaveStringToFile(LayoutPath,
       '{"Language": "' + Language + '"}', False) then
     RaiseException(ExpandConstant('{cm:LanguageFailure}'));
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssInstall then
+    SetAsideHeldFiles(ExpandConstant('{app}\versions\{#AppVersion}'), ExpandConstant('{app}\versions'))
+  else if CurStep = ssPostInstall then
+    SaveInstallerLanguage();
 end;

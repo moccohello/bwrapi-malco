@@ -47,6 +47,7 @@ namespace Malco.Shell
         private MatchState _state = MatchState.NoGame;
         private UpdateStatus _update = UpdateStatus.None;
         private string _notifiedUpdate = string.Empty;
+        private bool _notifiedRestart;
         private volatile bool _quitting;
 
         public TrayShell(SettingsHub settings, string version, string launcherPath)
@@ -127,6 +128,7 @@ namespace Malco.Shell
                 {
                     case StateMessage:
                         UpdateTip();
+                        NotifyRestart();
                         return IntPtr.Zero;
                     case QuitMessage:
                         Quit();
@@ -275,6 +277,16 @@ namespace Malco.Shell
             {
                 ShowBalloon("Malco " + update.Version, UiText.Get("An update is available. Install it from the tray menu."));
             }
+        }
+
+        private void NotifyRestart()
+        {
+            var state = Volatile.Read(ref _state);
+            if (state.Phase == LinkPhase.NoGame) _notifiedRestart = false;
+            if (_notifiedRestart || state.Phase != LinkPhase.Failed || state.Reason != FailureReason.OtherBuildDll) return;
+            _notifiedRestart = true;
+            ShowBalloon(UiText.Get("Restart StarCraft"),
+                UiText.Get("This StarCraft holds another version of the Malco game module. Malco connects once StarCraft restarts."));
         }
 
         private void ShowBalloon(string title, string text)

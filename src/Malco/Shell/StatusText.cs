@@ -26,7 +26,7 @@ namespace Malco.Shell
             {
                 case FailureReason.PrivilegeMismatch: return UiText.Get("different privileges");
                 case FailureReason.UnsupportedGame: return UiText.Get("unsupported game version");
-                case FailureReason.OtherBuildDll: return UiText.Get("another BWRAPI build is loaded");
+                case FailureReason.OtherBuildDll: return UiText.Get("restart StarCraft");
                 case FailureReason.InjectionFailed: return UiText.Get("could not load into the game");
                 case FailureReason.TimedOut: return UiText.Get("no response");
                 default: return UiText.Get("unexpected error");
