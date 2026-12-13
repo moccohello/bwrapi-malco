@@ -4,9 +4,9 @@
     "net10.0-windows7.0": {
       "BwrApi.Client": {
         "type": "Direct",
-        "requested": "[1.0.0, )",
-        "resolved": "1.0.0",
-        "contentHash": "LUfktbc2qg/+hmJihF+Ofwcg8ZXtLWSm18rTgqHSAxBkGTZMpvpTdmQdJUq8nkgYny60z7lqzf+m4U7KCkYayA=="
+        "requested": "[1.0.1, )",
+        "resolved": "1.0.1",
+        "contentHash": "MRrNY0RprZFV868WOPMI5CIHH8T2ypKWJ43IiYXtZUcP+vrz2VaPSppsTa8+6kwDU0mvR/Hjs4VDrvLyuyjJmA=="
       },
       "Microsoft.DotNet.ILCompiler": {
         "type": "Direct",
@@ -27,9 +27,9 @@
     "net10.0-windows7.0/win-x64": {
       "BwrApi.Client": {
         "type": "Direct",
-        "requested": "[1.0.0, )",
-        "resolved": "1.0.0",
-        "contentHash": "LUfktbc2qg/+hmJihF+Ofwcg8ZXtLWSm18rTgqHSAxBkGTZMpvpTdmQdJUq8nkgYny60z7lqzf+m4U7KCkYayA=="
+        "requested": "[1.0.1, )",
+        "resolved": "1.0.1",
+        "contentHash": "MRrNY0RprZFV868WOPMI5CIHH8T2ypKWJ43IiYXtZUcP+vrz2VaPSppsTa8+6kwDU0mvR/Hjs4VDrvLyuyjJmA=="
       },
       "Microsoft.DotNet.ILCompiler": {
         "type": "Direct",

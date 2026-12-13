@@ -18,7 +18,7 @@
     <DefaultItemExcludes>$(DefaultItemExcludes);bin\**;obj\**</DefaultItemExcludes>
     <ApplicationIcon>assets\overlay-mutalisk.ico</ApplicationIcon>
     <!-- The BwrApi.Client package (bwrapi C ABI 1.0) carries the native bwrapi.dll and bwrapi-inject.exe of both pointer widths. -->
-    <BwrApiClientVersion>1.0.0</BwrApiClientVersion>
+    <BwrApiClientVersion>1.0.1</BwrApiClientVersion>
   </PropertyGroup>
 
   <ItemGroup>
