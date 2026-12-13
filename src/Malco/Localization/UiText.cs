@@ -115,7 +115,7 @@ namespace Malco.Localization
             { "An icon above eggs and cocoons showing the unit they turn into.", "알·고치가 무엇으로 변하는지 아이콘으로 보여 줍니다." },
             { "Spell time left", "마법 남은 시간" },
             { "Time left on lasting spells such as Lockdown, Stasis Field, Dark Swarm, and Psionic Storm.", "락다운·스테이시스 필드·다크 스웜·사이오닉 스톰처럼 한동안 남는 마법이 얼마나 남았는지 보여 줍니다." },
-            { "Time left on lasting spells.", "지속 마법이 얼마나 남았는지 보여 줍니다." },
+            { "Time left on lasting spells, over units and in the selection panel.", "지속 마법이 얼마나 남았는지 유닛 위와 선택 칸에 보여 줍니다." },
             { "Burrowed units", "버로우한 유닛" },
             { "An icon where Zerg units are burrowed. Enemy ones only while detected; stacked units show a count.", "땅속에 숨은 저그 유닛 자리에 아이콘을 보여 줍니다. 상대 유닛은 디텍트된 동안만 보이고, 겹친 유닛은 개수로 보입니다." },
             { "An icon where Zerg units are burrowed.", "땅속에 숨은 저그 유닛 자리에 아이콘을 보여 줍니다." },

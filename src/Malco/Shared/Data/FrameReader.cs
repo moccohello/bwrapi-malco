@@ -341,6 +341,8 @@ namespace Malco.Data
             ReadOnlySpan<byte> plague = units.PlagueTimer;
             ReadOnlySpan<byte> ensnare = units.EnsnareTimer;
             ReadOnlySpan<byte> defenseMatrix = units.DefenseMatrixTimer;
+            ReadOnlySpan<byte> parasited = units.Parasited;
+            ReadOnlySpan<byte> blind = units.Blind;
             ReadOnlySpan<ushort> removeTimer = units.RemoveTimer;
             _spriteVisibility.Clear();
             if (render is BwrRender sprites)
@@ -396,6 +398,8 @@ namespace Malco.Data
                 row.PlagueTimer = Known(plague[i]);
                 row.EnsnareTimer = Known(ensnare[i]);
                 row.DefenseMatrixTimer = Known(defenseMatrix[i]);
+                row.Parasited = Flag(parasited[i]);
+                row.Blind = Flag(blind[i]);
                 row.RemoveTimer = removeTimer[i] == UnknownUShort ? (ushort?)null : removeTimer[i];
                 row.VisibleTo = visible;
             }

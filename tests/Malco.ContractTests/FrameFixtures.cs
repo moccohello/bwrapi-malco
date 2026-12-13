@@ -37,7 +37,7 @@ namespace Malco.ContractTests
         {
             var perspective = new FramePerspective();
             perspective.Read(Frame(units));
-            UnitEffectProjector.Append(states, units, storms, new UnitEffectScratch());
+            UnitEffectProjector.Append(states, units, storms, -1, new UnitEffectScratch());
         }
 
         public static FrameSnapshot Frame(

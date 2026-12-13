@@ -18,7 +18,8 @@ namespace Malco.Scene
         SelectionAbility = 11,
         LayoutEditor = 12,
         Notice = 13,
-        AttackBars = 14
+        AttackBars = 14,
+        SelectionEffects = 15
     }
 
     internal enum TextShadow

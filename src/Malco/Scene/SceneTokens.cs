@@ -93,6 +93,9 @@ namespace Malco.Scene
         public const double SelectionEnergyLift = 3d;
         public const double SelectionDotInset = 7d;
         public const double SelectionDotRadius = 3d;
+        public const double SelectionEffectIcon = 11d;
+        public const double SelectionEffectGap = 1d;
+        public const int SelectionSlotEffects = 2;
 
         public const double WidgetEdge = 8d;
 
@@ -146,6 +149,9 @@ namespace Malco.Scene
         public const int SelectionSlots = 12;
         public const int SelectionFirstControl = 33;
         public const string SelectionScreen = "StatData";
+        public const int SelectionSingleControl = -7;
+        public const float SelectionSingleX = 0.5f;
+        public const float SelectionSingleY = 0f;
 
         public static uint Rgba(byte red, byte green, byte blue, byte alpha = 255) =>
             red | ((uint)green << 8) | ((uint)blue << 16) | ((uint)alpha << 24);

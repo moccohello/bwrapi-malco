@@ -94,6 +94,7 @@ namespace Malco.Data
                 snapshot.UnitSpatialStateList,
                 units,
                 perspective.Storms,
+                frame.IsWatching ? -1 : frame.LocalPlayer,
                 _unitSpatialStateProjector.Scratch);
             var races = snapshot.RaceList;
             OwnedTechnologyRacePolicy.Resolve(race, owned, races);

@@ -14,6 +14,8 @@ namespace Malco.Models
         public string Kind { get; set; }
         public int RemainingFrames { get; set; }
         public int? RemainingDamage { get; set; }
+
+        public bool Timed => RemainingFrames > 0;
     }
 
     internal sealed class UnitSpatialState

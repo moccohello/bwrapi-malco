@@ -59,7 +59,7 @@ namespace Malco.Scene.Displays
             {
                 foreach (var effect in state.Effects)
                 {
-                    if (preferences.IsSpellTimerShown(effect.Kind)) _effects.Add(effect);
+                    if (effect.Timed && preferences.IsSpellTimerShown(effect.Kind)) _effects.Add(effect);
                 }
             }
 

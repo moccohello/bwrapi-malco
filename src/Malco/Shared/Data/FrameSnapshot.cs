@@ -183,6 +183,10 @@ namespace Malco.Data
 
         public byte? DefenseMatrixTimer { get; set; }
 
+        public bool? Parasited { get; set; }
+
+        public bool? Blind { get; set; }
+
         public ushort? RemoveTimer { get; set; }
 
         public ushort VisibleTo { get; set; }

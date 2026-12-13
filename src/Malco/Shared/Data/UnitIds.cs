@@ -95,9 +95,11 @@ namespace Malco.Data
         public const int DarkSwarm = 14;
         public const int Plague = 15;
         public const int Ensnare = 17;
+        public const int Parasite = 18;
         public const int PsionicStorm = 19;
         public const int StasisField = 22;
         public const int DisruptionWeb = 25;
+        public const int OpticalFlare = 30;
         public const int Maelstrom = 31;
         public const int NuclearStrike = 45;
     }

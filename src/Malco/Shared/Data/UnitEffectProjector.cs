@@ -37,6 +37,7 @@ namespace Malco.Data
             List<UnitSpatialState> states,
             ReadOnlySpan<FrameUnit> units,
             IReadOnlyList<StormArea> storms,
+            int hiddenParasiteOwner,
             UnitEffectScratch scratch)
         {
             var byUnit = scratch.ByUnit;
@@ -54,7 +55,7 @@ namespace Malco.Data
                 var unit = units[index];
                 if (!IsPresent(unit)) continue;
 
-                FillEffects(unit, effects, scratch.Effects);
+                FillEffects(unit, unit.Owner != hiddenParasiteOwner, effects, scratch.Effects);
                 if (unit.Burrowed == true && unit.Race == Race.Zerg)
                 {
                     var key = BurrowKey(unit);
@@ -104,7 +105,7 @@ namespace Malco.Data
         private static ulong BurrowKey(FrameUnit unit) =>
             BurrowEntity | ((ulong)(byte)unit.Owner << 32) | ((ulong)(ushort)unit.X << 16) | (ushort)unit.Y;
 
-        private static void FillEffects(FrameUnit unit, List<UnitEffect> effects, ReusePool<UnitEffect> pool)
+        private static void FillEffects(FrameUnit unit, bool parasiteShown, List<UnitEffect> effects, ReusePool<UnitEffect> pool)
         {
             effects.Clear();
             AddStatus(effects, pool, TechIds.Lockdown, "Lockdown", unit.LockdownTimer);
@@ -113,6 +114,8 @@ namespace Malco.Data
             AddStatus(effects, pool, TechIds.DefensiveMatrix, "Defensive Matrix", unit.DefenseMatrixTimer);
             AddStatus(effects, pool, TechIds.Ensnare, "Ensnare", unit.EnsnareTimer);
             AddStatus(effects, pool, TechIds.Plague, "Plague", unit.PlagueTimer);
+            if (parasiteShown) AddMark(effects, pool, TechIds.Parasite, "Parasite", unit.Parasited);
+            AddMark(effects, pool, TechIds.OpticalFlare, "Optical Flare", unit.Blind);
             if (unit.IrradiateTimer is byte irradiate && irradiate != 0)
             {
                 var effect = pool.Next();
@@ -148,6 +151,17 @@ namespace Malco.Data
                 effect.RemainingDamage = null;
                 effects.Add(effect);
             }
+        }
+
+        private static void AddMark(List<UnitEffect> effects, ReusePool<UnitEffect> pool, int tech, string kind, bool? on)
+        {
+            if (on != true) return;
+            var effect = pool.Next();
+            effect.Tech = tech;
+            effect.Kind = kind;
+            effect.RemainingFrames = 0;
+            effect.RemainingDamage = null;
+            effects.Add(effect);
         }
 
         private static bool IsPresent(FrameUnit unit) =>

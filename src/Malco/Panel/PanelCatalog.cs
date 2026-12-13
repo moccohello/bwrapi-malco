@@ -56,8 +56,10 @@ namespace Malco.Panel
             (Race.Terran, "Lockdown"),
             (Race.Terran, "Defensive Matrix"),
             (Race.Terran, "Irradiate"),
+            (Race.Terran, "Optical Flare"),
             (Race.Zerg, "Ensnare"),
             (Race.Zerg, "Plague"),
+            (Race.Zerg, "Parasite"),
             (Race.Zerg, "Dark Swarm"),
             (Race.Protoss, "Psionic Storm"),
             (Race.Protoss, "Stasis Field"),
@@ -133,7 +135,7 @@ namespace Malco.Panel
             Flag("morph-target-icons", "What eggs become", "An icon above eggs and cocoons showing the unit they turn into.",
                 l => l.ShowMorphTargetIcons, SettingsEdit.SetMorphTargetIconsVisible,
                 (w, l) => IconSize(w, MalcoPreferenceValues.MorphIconsKey, l.MorphIconSize)),
-            Flag("spell-timers", "Spell time left", "Time left on lasting spells.",
+            Flag("spell-timers", "Spell time left", "Time left on lasting spells, over units and in the selection panel.",
                 l => l.ShowSpellTimers, SettingsEdit.SetSpellTimersVisible,
                 (w, l) =>
                 {
