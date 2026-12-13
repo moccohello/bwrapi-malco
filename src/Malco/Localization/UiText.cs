@@ -70,7 +70,7 @@ namespace Malco.Localization
             { "Malco required update", "Malco 필수 업데이트" },
             { "It installs after the match.", "경기가 끝나면 설치합니다." },
             { "Installation starts shortly.", "곧 설치를 시작합니다." },
-            { "Malco settings cannot open on this screen. Open them from the main menu or in a match.", "이 화면에서는 Malco 설정을 열 수 없습니다. 주 메뉴나 경기 중에 열어 주세요." },
+            { "Malco settings cannot open on this screen. Open them from the main menu or in a match.", "이 화면에서는 Malco 설정을 열 수 없습니다. 메인 로비나 경기 중에 열어 주세요." },
             { "Malco is on. Settings: Ctrl+Shift+F8", "Malco가 켜졌습니다. 설정: Ctrl+Shift+F8" },
             { "Displays", "표시 항목" },
             { "Screen panels", "화면 정보판" },
